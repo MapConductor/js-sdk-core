@@ -17,17 +17,27 @@ export interface CircleFingerPrint {
     extra: number;
 }
 
-export interface CircleEvent {
-    state: CircleState;
+export interface CircleEvent<TExtra extends Serializable = Serializable> {
+    state: CircleState<TExtra>;
     clicked: GeoPoint;
 }
 
-export type OnCircleEventHandler = (event: CircleEvent) => void;
+// メソッド記法で引数を双変にする（OnMarkerEventHandler と同じ）。関数型のままだと
+// `CircleState<MyExtra>` を `CircleState` として渡せなくなる。
+export type OnCircleEventHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(event: CircleEvent<TExtra>): void;
+}["bivarianceHack"];
 
 /** Receives the state whose overlay was just added to the map. See `CircleState.onAdded`. */
-export type OnCircleAddedHandler = (state: CircleState) => void;
+export type OnCircleAddedHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(state: CircleState<TExtra>): void;
+}["bivarianceHack"];
 
-export interface CircleState {
+/**
+ * `TExtra` は `extra` の型。`createCircleState<MyExtra>({ ... })` のように指定すると、
+ * `state.extra` やクリックイベントの `state.extra` がその型で読める。省略時は `Serializable`。
+ */
+export interface CircleState<TExtra extends Serializable = Serializable> {
     readonly id: string;
     center: GeoPoint;
     radiusMeters: number;
@@ -36,9 +46,9 @@ export interface CircleState {
     strokeColor: string;
     strokeWidth: number;
     fillColor: string;
-    extra: Serializable | null;
+    extra: TExtra | null;
     zIndex: number | null;
-    onClick: OnCircleEventHandler | null;
+    onClick: OnCircleEventHandler<TExtra> | null;
     /**
      * Called once each time this overlay goes from not being on the map to being on it:
      * after the map SDK's object for it has been created, or, when it is drawn in tiles,
@@ -51,17 +61,17 @@ export interface CircleState {
      * Like `onClick`, it is not part of the id, fingerprint, equality or hash: replacing
      * it redraws nothing.
      */
-    onAdded: OnCircleAddedHandler | null;
+    onAdded: OnCircleAddedHandler<TExtra> | null;
     readonly revision?: number;
     readonly changedFields?: number;
     fingerPrint(): CircleFingerPrint;
-    copy(opts?: CircleStateCopyParams): CircleState;
+    copy(opts?: CircleStateCopyParams<TExtra>): CircleState<TExtra>;
     equals(other: unknown): boolean;
     hashCode(): number;
     asObservable(): { subscribe: (fn: (fp: CircleFingerPrint) => void) => () => void };
 }
 
-export interface CircleStateCopyParams {
+export interface CircleStateCopyParams<TExtra extends Serializable = Serializable> {
     center?: GeoPoint;
     radiusMeters?: number;
     geodesic?: boolean;
@@ -69,10 +79,10 @@ export interface CircleStateCopyParams {
     strokeColor?: string;
     strokeWidth?: number;
     fillColor?: string;
-    extra?: Serializable | null;
+    extra?: TExtra | null;
     zIndex?: number | null;
-    onClick?: OnCircleEventHandler | null;
-    onAdded?: OnCircleAddedHandler | null;
+    onClick?: OnCircleEventHandler<TExtra> | null;
+    onAdded?: OnCircleAddedHandler<TExtra> | null;
     id?: string | null;
 }
 
@@ -80,7 +90,7 @@ function circleId(hashCodes: number[]): number {
     return hashCodes.reduce((result, hc) => (31 * result + hc) | 0, 0);
 }
 
-type CircleStateParams = {
+type CircleStateParams<TExtra extends Serializable = Serializable> = {
     center: GeoPoint;
     radiusMeters: number;
     geodesic?: boolean;
@@ -88,10 +98,10 @@ type CircleStateParams = {
     strokeColor?: string;
     strokeWidth?: number;
     fillColor?: string;
-    extra?: Serializable | null;
+    extra?: TExtra | null;
     zIndex?: number | null;
-    onClick?: OnCircleEventHandler | null;
-    onAdded?: OnCircleAddedHandler | null;
+    onClick?: OnCircleEventHandler<TExtra> | null;
+    onAdded?: OnCircleAddedHandler<TExtra> | null;
     id?: string | null;
 };
 
@@ -106,7 +116,7 @@ export const circleMutations = {
     },
 };
 
-class CircleStateValue implements CircleState {
+class CircleStateValue<TExtra extends Serializable = Serializable> implements CircleState<TExtra> {
     declare private readonly values: {
         id: string;
         center: GeoPoint;
@@ -116,16 +126,16 @@ class CircleStateValue implements CircleState {
         strokeColor: string;
         strokeWidth: number;
         fillColor: string;
-        extra: Serializable | null;
+        extra: TExtra | null;
         zIndex: number | null;
-        onClick: OnCircleEventHandler | null;
-        onAdded: OnCircleAddedHandler | null;
+        onClick: OnCircleEventHandler<TExtra> | null;
+        onAdded: OnCircleAddedHandler<TExtra> | null;
         revision: number;
         changedFields: number;
         subject?: ReturnType<typeof createSubject<number>>;
     };
 
-    constructor(params: CircleStateParams) {
+    constructor(params: CircleStateParams<TExtra>) {
         const values = {
             center: params.center,
             radiusMeters: params.radiusMeters,
@@ -156,7 +166,7 @@ class CircleStateValue implements CircleState {
         Object.defineProperties(this, circlePublicProperties);
     }
 
-    private change<K extends keyof CircleStateValue["values"]>(key: K, value: CircleStateValue["values"][K], mask: number): void {
+    private change<K extends keyof CircleStateValue<TExtra>["values"]>(key: K, value: CircleStateValue<TExtra>["values"][K], mask: number): void {
         if (this.values[key] === value) return;
         this.values[key] = value;
         this.values.revision++;
@@ -183,13 +193,13 @@ class CircleStateValue implements CircleState {
     get fillColor() { return this.values.fillColor; }
     set fillColor(v: string) { this.change("fillColor", v, 64); }
     get extra() { return this.values.extra; }
-    set extra(v: Serializable | null) { this.change("extra", v, 128); }
+    set extra(v: TExtra | null) { this.change("extra", v, 128); }
     get zIndex() { return this.values.zIndex; }
     set zIndex(v: number | null) { this.change("zIndex", v, 256); }
     get onClick() { return this.values.onClick; }
-    set onClick(v: OnCircleEventHandler | null) { this.values.onClick = v; }
+    set onClick(v: OnCircleEventHandler<TExtra> | null) { this.values.onClick = v; }
     get onAdded() { return this.values.onAdded; }
-    set onAdded(v: OnCircleAddedHandler | null) { this.values.onAdded = v; }
+    set onAdded(v: OnCircleAddedHandler<TExtra> | null) { this.values.onAdded = v; }
 
     fingerPrint(): CircleFingerPrint {
         const { id, center, radiusMeters, clickable, geodesic, strokeColor, strokeWidth, fillColor, zIndex, extra } = this.values;
@@ -221,8 +231,8 @@ class CircleStateValue implements CircleState {
      * 増やした図形が元の図形を上書きして 1 つにしか見えなかった。
      * 同じ図形として更新したいときは `copy({ id: state.id, ... })` と明示する。
      */
-    copy(opts: CircleStateCopyParams = {}): CircleState {
-        return createCircleState({
+    copy(opts: CircleStateCopyParams<TExtra> = {}): CircleState<TExtra> {
+        return createCircleState<TExtra>({
             id: opts.id ?? null,
             center: opts.center ?? this.center,
             radiusMeters: opts.radiusMeters ?? this.radiusMeters,
@@ -277,6 +287,8 @@ const circlePublicProperties = Object.fromEntries(
         }),
 );
 
-export function createCircleState(params: CircleStateParams): CircleState {
-    return new CircleStateValue(params);
+export function createCircleState<TExtra extends Serializable = Serializable>(
+    params: CircleStateParams<TExtra>,
+): CircleState<TExtra> {
+    return new CircleStateValue<TExtra>(params);
 }
