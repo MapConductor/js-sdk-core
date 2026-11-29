@@ -13,17 +13,27 @@ export interface GroundImageFingerPrint {
     extra: number;
 }
 
-export interface GroundImageEvent {
-    state: GroundImageState;
+export interface GroundImageEvent<TExtra extends Serializable = Serializable> {
+    state: GroundImageState<TExtra>;
     clicked: GeoPoint | null;
 }
 
-export type OnGroundImageEventHandler = (event: GroundImageEvent) => void;
+// メソッド記法で引数を双変にする（OnMarkerEventHandler と同じ）。関数型のままだと
+// `GroundImageState<MyExtra>` を `GroundImageState` として渡せなくなる。
+export type OnGroundImageEventHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(event: GroundImageEvent<TExtra>): void;
+}["bivarianceHack"];
 
 /** Receives the state whose overlay was just added to the map. See `GroundImageState.onAdded`. */
-export type OnGroundImageAddedHandler = (state: GroundImageState) => void;
+export type OnGroundImageAddedHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(state: GroundImageState<TExtra>): void;
+}["bivarianceHack"];
 
-export interface GroundImageState {
+/**
+ * `TExtra` は `extra` の型。`createGroundImageState<MyExtra>({ ... })` のように指定すると、
+ * `state.extra` やクリックイベントの `state.extra` がその型で読める。省略時は `Serializable`。
+ */
+export interface GroundImageState<TExtra extends Serializable = Serializable> {
     readonly id: string;
     bounds: GeoRectBounds;
     imageUrl: string;
@@ -38,8 +48,8 @@ export interface GroundImageState {
      * 渡すプロバイダがあるため（CircleState と同じ）。
      */
     clickable: boolean;
-    extra: Serializable | null;
-    onClick: OnGroundImageEventHandler | null;
+    extra: TExtra | null;
+    onClick: OnGroundImageEventHandler<TExtra> | null;
     /**
      * Called once each time this overlay goes from not being on the map to being on it:
      * after the map SDK's object for it has been created, or, when it is drawn in tiles,
@@ -52,23 +62,23 @@ export interface GroundImageState {
      * Like `onClick`, it is not part of the id, fingerprint, equality or hash: replacing
      * it redraws nothing.
      */
-    onAdded: OnGroundImageAddedHandler | null;
+    onAdded: OnGroundImageAddedHandler<TExtra> | null;
     fingerPrint(): GroundImageFingerPrint;
-    copy(opts?: GroundImageStateCopyParams): GroundImageState;
+    copy(opts?: GroundImageStateCopyParams<TExtra>): GroundImageState<TExtra>;
     equals(other: unknown): boolean;
     hashCode(): number;
     asObservable(): { subscribe: (fn: (fp: GroundImageFingerPrint) => void) => () => void };
 }
 
-export interface GroundImageStateCopyParams {
+export interface GroundImageStateCopyParams<TExtra extends Serializable = Serializable> {
     bounds?: GeoRectBounds;
     imageUrl?: string;
     opacity?: number;
     tileSize?: number;
     clickable?: boolean;
-    extra?: Serializable | null;
-    onClick?: OnGroundImageEventHandler | null;
-    onAdded?: OnGroundImageAddedHandler | null;
+    extra?: TExtra | null;
+    onClick?: OnGroundImageEventHandler<TExtra> | null;
+    onAdded?: OnGroundImageAddedHandler<TExtra> | null;
     id?: string | null;
 }
 
@@ -86,17 +96,17 @@ const fingerPrintEquals = (a: GroundImageFingerPrint, b: GroundImageFingerPrint)
     a.clickable === b.clickable &&
     a.extra === b.extra;
 
-export function createGroundImageState(params: {
+export function createGroundImageState<TExtra extends Serializable = Serializable>(params: {
     bounds: GeoRectBounds;
     imageUrl: string;
     opacity?: number;
     tileSize?: number;
     clickable?: boolean;
     id?: string | null;
-    extra?: Serializable | null;
-    onClick?: OnGroundImageEventHandler | null;
-    onAdded?: OnGroundImageAddedHandler | null;
-}): GroundImageState {
+    extra?: TExtra | null;
+    onClick?: OnGroundImageEventHandler<TExtra> | null;
+    onAdded?: OnGroundImageAddedHandler<TExtra> | null;
+}): GroundImageState<TExtra> {
     let bounds = params.bounds;
     let imageUrl = params.imageUrl;
     let opacity = params.opacity ?? 1.0;
@@ -153,8 +163,8 @@ export function createGroundImageState(params: {
      * 増やした図形が元の図形を上書きして 1 つにしか見えなかった。
      * 同じ図形として更新したいときは `copy({ id: state.id, ... })` と明示する。
      */
-    const copy = (opts: GroundImageStateCopyParams = {}): GroundImageState =>
-        createGroundImageState({
+    const copy = (opts: GroundImageStateCopyParams<TExtra> = {}): GroundImageState<TExtra> =>
+        createGroundImageState<TExtra>({
             id: opts.id ?? null,
             bounds: opts.bounds ?? bounds,
             imageUrl: opts.imageUrl ?? imageUrl,
@@ -171,7 +181,7 @@ export function createGroundImageState(params: {
         return typeof o?.hashCode === "function" && hashCode() === o.hashCode();
     };
 
-    const state: GroundImageState = {
+    const state: GroundImageState<TExtra> = {
         get id() { return id; },
         get bounds() { return bounds; },
         set bounds(v: GeoRectBounds) { bounds = v; emit(); },
@@ -184,12 +194,12 @@ export function createGroundImageState(params: {
         get clickable() { return clickable; },
         set clickable(v: boolean) { clickable = v; emit(); },
         get extra() { return extra; },
-        set extra(v: Serializable | null) { extra = v; emit(); },
+        set extra(v: TExtra | null) { extra = v; emit(); },
         get onClick() { return onClick; },
-        set onClick(v: OnGroundImageEventHandler | null) { onClick = v; emit(); },
+        set onClick(v: OnGroundImageEventHandler<TExtra> | null) { onClick = v; emit(); },
         get onAdded() { return onAdded; },
         // No emit: onAdded is not part of the fingerprint, so changing it redraws nothing.
-        set onAdded(v: OnGroundImageAddedHandler | null) { onAdded = v; },
+        set onAdded(v: OnGroundImageAddedHandler<TExtra> | null) { onAdded = v; },
         fingerPrint,
         copy,
         equals,

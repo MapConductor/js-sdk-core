@@ -2272,7 +2272,9 @@ type MarkerAnimationOverlayHost = (entry: MarkerAnimationOverlayEntry) => void;
  */
 declare const bounceInterpolation: (time: number) => number;
 
-type OnMarkerEventHandler = (state: MarkerState) => void;
+type OnMarkerEventHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(state: MarkerState<TExtra>): void;
+}["bivarianceHack"];
 
 interface BitmapIcon {
     url: string;
@@ -2388,10 +2390,14 @@ declare function createMarkerFingerPrint(params: {
 type Serializable = string | number | boolean | null | {
     [key: string]: unknown;
 } | unknown[];
-interface MarkerState {
+/**
+ * `TExtra` は `extra` の型。`createMarkerState<MyExtra>({ ... })` のように指定すると、
+ * `state.extra` やイベントハンドラ引数の `extra` がその型で読める。省略時は `Serializable`。
+ */
+interface MarkerState<TExtra extends Serializable = Serializable> {
     position: GeoPoint;
     readonly id: string;
-    extra: Serializable | null;
+    extra: TExtra | null;
     icon: MarkerIcon | null;
     animation: MarkerAnimation | null;
     clickable: boolean;
@@ -2401,12 +2407,12 @@ interface MarkerState {
      * 以前は number 固定で null を 0 に潰していたため、未指定と明示的な 0 を区別できなかった。
      */
     zIndex: number | null;
-    onClick: OnMarkerEventHandler | null;
-    onDragStart: OnMarkerEventHandler | null;
-    onDrag: OnMarkerEventHandler | null;
-    onDragEnd: OnMarkerEventHandler | null;
-    onAnimateStart: OnMarkerEventHandler | null;
-    onAnimateEnd: OnMarkerEventHandler | null;
+    onClick: OnMarkerEventHandler<TExtra> | null;
+    onDragStart: OnMarkerEventHandler<TExtra> | null;
+    onDrag: OnMarkerEventHandler<TExtra> | null;
+    onDragEnd: OnMarkerEventHandler<TExtra> | null;
+    onAnimateStart: OnMarkerEventHandler<TExtra> | null;
+    onAnimateEnd: OnMarkerEventHandler<TExtra> | null;
     /**
      * Called once each time this marker goes from not being on the map to being on it:
      * after the map SDK's marker has been created, or, when it is drawn in tiles, after
@@ -2419,7 +2425,7 @@ interface MarkerState {
      * Like `onClick`, it is not part of the id, fingerprint, equality or hash: replacing
      * it redraws nothing.
      */
-    onAdded: OnMarkerEventHandler | null;
+    onAdded: OnMarkerEventHandler<TExtra> | null;
     animate(animation: MarkerAnimation | null): void;
     getAnimation(): MarkerAnimation | null;
     setPosition(position: GeoPoint): void;
@@ -2427,7 +2433,7 @@ interface MarkerState {
     setClickable(clickable: boolean): void;
     setDraggable(draggable: boolean): void;
     setZIndex(zIndex: number | null): void;
-    copy(opts?: MarkerStateCopyParams): MarkerState;
+    copy(opts?: MarkerStateCopyParams<TExtra>): MarkerState<TExtra>;
     equals(other: unknown): boolean;
     hashCode(): number;
     fingerPrint(): MarkerFingerPrint;
@@ -2435,41 +2441,41 @@ interface MarkerState {
         subscribe: (fn: (fingerPrint: MarkerFingerPrint) => void) => () => void;
     };
 }
-interface MarkerStateCopyParams {
+interface MarkerStateCopyParams<TExtra extends Serializable = Serializable> {
     id?: string | null;
     position?: GeoPoint;
-    extra?: Serializable | null;
+    extra?: TExtra | null;
     icon?: MarkerIcon | null;
     animation?: MarkerAnimation | null;
     zIndex?: number | null;
     clickable?: boolean | null;
     draggable?: boolean | null;
-    onClick?: OnMarkerEventHandler | null;
-    onDragStart?: OnMarkerEventHandler | null;
-    onDrag?: OnMarkerEventHandler | null;
-    onDragEnd?: OnMarkerEventHandler | null;
-    onAnimateStart?: OnMarkerEventHandler | null;
-    onAnimateEnd?: OnMarkerEventHandler | null;
-    onAdded?: OnMarkerEventHandler | null;
+    onClick?: OnMarkerEventHandler<TExtra> | null;
+    onDragStart?: OnMarkerEventHandler<TExtra> | null;
+    onDrag?: OnMarkerEventHandler<TExtra> | null;
+    onDragEnd?: OnMarkerEventHandler<TExtra> | null;
+    onAnimateStart?: OnMarkerEventHandler<TExtra> | null;
+    onAnimateEnd?: OnMarkerEventHandler<TExtra> | null;
+    onAdded?: OnMarkerEventHandler<TExtra> | null;
 }
-interface CreateMarkerStateParams {
+interface CreateMarkerStateParams<TExtra extends Serializable = Serializable> {
     position: GeoPoint;
     id?: string | null;
-    extra?: Serializable | null;
+    extra?: TExtra | null;
     icon?: MarkerIcon | null;
     animation?: MarkerAnimation | null;
     zIndex?: number | null;
     clickable?: boolean;
     draggable?: boolean;
-    onClick?: OnMarkerEventHandler | null;
-    onDragStart?: OnMarkerEventHandler | null;
-    onDrag?: OnMarkerEventHandler | null;
-    onDragEnd?: OnMarkerEventHandler | null;
-    onAnimateStart?: OnMarkerEventHandler | null;
-    onAnimateEnd?: OnMarkerEventHandler | null;
-    onAdded?: OnMarkerEventHandler | null;
+    onClick?: OnMarkerEventHandler<TExtra> | null;
+    onDragStart?: OnMarkerEventHandler<TExtra> | null;
+    onDrag?: OnMarkerEventHandler<TExtra> | null;
+    onDragEnd?: OnMarkerEventHandler<TExtra> | null;
+    onAnimateStart?: OnMarkerEventHandler<TExtra> | null;
+    onAnimateEnd?: OnMarkerEventHandler<TExtra> | null;
+    onAdded?: OnMarkerEventHandler<TExtra> | null;
 }
-declare function createMarkerState(params: CreateMarkerStateParams): MarkerState;
+declare function createMarkerState<TExtra extends Serializable = Serializable>(params: CreateMarkerStateParams<TExtra>): MarkerState<TExtra>;
 declare const fingerPrintEquals: (left: MarkerFingerPrint, right: MarkerFingerPrint) => boolean;
 
 interface PolylineFingerPrint {
@@ -2482,14 +2488,22 @@ interface PolylineFingerPrint {
     points: number;
     extra: number;
 }
-interface PolylineEvent {
-    state: PolylineState;
+interface PolylineEvent<TExtra extends Serializable = Serializable> {
+    state: PolylineState<TExtra>;
     clicked: GeoPoint;
 }
-type OnPolylineEventHandler = (event: PolylineEvent) => void;
+type OnPolylineEventHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(event: PolylineEvent<TExtra>): void;
+}["bivarianceHack"];
 /** Receives the state whose overlay was just added to the map. See `PolylineState.onAdded`. */
-type OnPolylineAddedHandler = (state: PolylineState) => void;
-interface PolylineState {
+type OnPolylineAddedHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(state: PolylineState<TExtra>): void;
+}["bivarianceHack"];
+/**
+ * `TExtra` は `extra` の型。`createPolylineState<MyExtra>({ ... })` のように指定すると、
+ * `state.extra` やクリックイベントの `state.extra` がその型で読める。省略時は `Serializable`。
+ */
+interface PolylineState<TExtra extends Serializable = Serializable> {
     readonly id: string;
     points: GeoPoint[];
     strokeColor: string;
@@ -2505,8 +2519,8 @@ interface PolylineState {
      */
     clickable: boolean;
     zIndex: number;
-    extra: Serializable | null;
-    onClick: OnPolylineEventHandler | null;
+    extra: TExtra | null;
+    onClick: OnPolylineEventHandler<TExtra> | null;
     /**
      * Called once each time this overlay goes from not being on the map to being on it:
      * after the map SDK's object for it has been created, or, when it is drawn in tiles,
@@ -2519,16 +2533,16 @@ interface PolylineState {
      * Like `onClick`, it is not part of the id, fingerprint, equality or hash: replacing
      * it redraws nothing.
      */
-    onAdded: OnPolylineAddedHandler | null;
+    onAdded: OnPolylineAddedHandler<TExtra> | null;
     fingerPrint(): PolylineFingerPrint;
-    copy(opts?: PolylineStateCopyParams): PolylineState;
+    copy(opts?: PolylineStateCopyParams<TExtra>): PolylineState<TExtra>;
     equals(other: unknown): boolean;
     hashCode(): number;
     asObservable(): {
         subscribe: (fn: (fp: PolylineFingerPrint) => void) => () => void;
     };
 }
-interface PolylineStateCopyParams {
+interface PolylineStateCopyParams<TExtra extends Serializable = Serializable> {
     points?: GeoPoint[];
     id?: string | null;
     strokeColor?: string;
@@ -2536,11 +2550,11 @@ interface PolylineStateCopyParams {
     geodesic?: boolean;
     clickable?: boolean;
     zIndex?: number;
-    extra?: Serializable | null;
-    onClick?: OnPolylineEventHandler | null;
-    onAdded?: OnPolylineAddedHandler | null;
+    extra?: TExtra | null;
+    onClick?: OnPolylineEventHandler<TExtra> | null;
+    onAdded?: OnPolylineAddedHandler<TExtra> | null;
 }
-type PolylineStateParams = {
+type PolylineStateParams<TExtra extends Serializable = Serializable> = {
     points: GeoPoint[];
     id?: string | null;
     strokeColor?: string;
@@ -2548,11 +2562,11 @@ type PolylineStateParams = {
     geodesic?: boolean;
     clickable?: boolean;
     zIndex?: number;
-    extra?: Serializable | null;
-    onClick?: OnPolylineEventHandler | null;
-    onAdded?: OnPolylineAddedHandler | null;
+    extra?: TExtra | null;
+    onClick?: OnPolylineEventHandler<TExtra> | null;
+    onAdded?: OnPolylineAddedHandler<TExtra> | null;
 };
-declare function createPolylineState(params: PolylineStateParams): PolylineState;
+declare function createPolylineState<TExtra extends Serializable = Serializable>(params: PolylineStateParams<TExtra>): PolylineState<TExtra>;
 
 declare abstract class AbstractMarkerOverlayRenderer<MapViewHolderType extends MapViewHolder<unknown, unknown>, ActualMarker> implements MarkerOverlayRenderer<ActualMarker> {
     abstract onAdd(data: AddParams[]): Promise<(ActualMarker | null)[]>;
@@ -3895,14 +3909,22 @@ interface PolygonFingerPrint {
     holes: number;
     extra: number;
 }
-interface PolygonEvent {
-    state: PolygonState;
+interface PolygonEvent<TExtra extends Serializable = Serializable> {
+    state: PolygonState<TExtra>;
     clicked: GeoPoint;
 }
-type OnPolygonEventHandler = (event: PolygonEvent) => void;
+type OnPolygonEventHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(event: PolygonEvent<TExtra>): void;
+}["bivarianceHack"];
 /** Receives the state whose overlay was just added to the map. See `PolygonState.onAdded`. */
-type OnPolygonAddedHandler = (state: PolygonState) => void;
-interface PolygonState {
+type OnPolygonAddedHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(state: PolygonState<TExtra>): void;
+}["bivarianceHack"];
+/**
+ * `TExtra` は `extra` の型。`createPolygonState<MyExtra>({ ... })` のように指定すると、
+ * `state.extra` やクリックイベントの `state.extra` がその型で読める。省略時は `Serializable`。
+ */
+interface PolygonState<TExtra extends Serializable = Serializable> {
     readonly id: string;
     points: GeoPoint[];
     holes: GeoPoint[][];
@@ -3920,8 +3942,8 @@ interface PolygonState {
      */
     clickable: boolean;
     zIndex: number;
-    extra: Serializable | null;
-    onClick: OnPolygonEventHandler | null;
+    extra: TExtra | null;
+    onClick: OnPolygonEventHandler<TExtra> | null;
     /**
      * Called once each time this overlay goes from not being on the map to being on it:
      * after the map SDK's object for it has been created, or, when it is drawn in tiles,
@@ -3934,16 +3956,16 @@ interface PolygonState {
      * Like `onClick`, it is not part of the id, fingerprint, equality or hash: replacing
      * it redraws nothing.
      */
-    onAdded: OnPolygonAddedHandler | null;
+    onAdded: OnPolygonAddedHandler<TExtra> | null;
     fingerPrint(): PolygonFingerPrint;
-    copy(opts?: PolygonStateCopyParams): PolygonState;
+    copy(opts?: PolygonStateCopyParams<TExtra>): PolygonState<TExtra>;
     equals(other: unknown): boolean;
     hashCode(): number;
     asObservable(): {
         subscribe: (fn: (fp: PolygonFingerPrint) => void) => () => void;
     };
 }
-interface PolygonStateCopyParams {
+interface PolygonStateCopyParams<TExtra extends Serializable = Serializable> {
     points?: GeoPoint[];
     holes?: GeoPoint[][];
     id?: string | null;
@@ -3953,11 +3975,11 @@ interface PolygonStateCopyParams {
     geodesic?: boolean;
     clickable?: boolean;
     zIndex?: number;
-    extra?: Serializable | null;
-    onClick?: OnPolygonEventHandler | null;
-    onAdded?: OnPolygonAddedHandler | null;
+    extra?: TExtra | null;
+    onClick?: OnPolygonEventHandler<TExtra> | null;
+    onAdded?: OnPolygonAddedHandler<TExtra> | null;
 }
-type PolygonStateParams = {
+type PolygonStateParams<TExtra extends Serializable = Serializable> = {
     points: GeoPoint[];
     holes?: GeoPoint[][];
     id?: string | null;
@@ -3967,11 +3989,11 @@ type PolygonStateParams = {
     geodesic?: boolean;
     clickable?: boolean;
     zIndex?: number;
-    extra?: Serializable | null;
-    onClick?: OnPolygonEventHandler | null;
-    onAdded?: OnPolygonAddedHandler | null;
+    extra?: TExtra | null;
+    onClick?: OnPolygonEventHandler<TExtra> | null;
+    onAdded?: OnPolygonAddedHandler<TExtra> | null;
 };
-declare function createPolygonState(params: PolygonStateParams): PolygonState;
+declare function createPolygonState<TExtra extends Serializable = Serializable>(params: PolygonStateParams<TExtra>): PolygonState<TExtra>;
 
 interface CircleFingerPrint {
     id: number;
@@ -3985,14 +4007,22 @@ interface CircleFingerPrint {
     zIndex: number;
     extra: number;
 }
-interface CircleEvent {
-    state: CircleState;
+interface CircleEvent<TExtra extends Serializable = Serializable> {
+    state: CircleState<TExtra>;
     clicked: GeoPoint;
 }
-type OnCircleEventHandler = (event: CircleEvent) => void;
+type OnCircleEventHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(event: CircleEvent<TExtra>): void;
+}["bivarianceHack"];
 /** Receives the state whose overlay was just added to the map. See `CircleState.onAdded`. */
-type OnCircleAddedHandler = (state: CircleState) => void;
-interface CircleState {
+type OnCircleAddedHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(state: CircleState<TExtra>): void;
+}["bivarianceHack"];
+/**
+ * `TExtra` は `extra` の型。`createCircleState<MyExtra>({ ... })` のように指定すると、
+ * `state.extra` やクリックイベントの `state.extra` がその型で読める。省略時は `Serializable`。
+ */
+interface CircleState<TExtra extends Serializable = Serializable> {
     readonly id: string;
     center: GeoPoint;
     radiusMeters: number;
@@ -4001,9 +4031,9 @@ interface CircleState {
     strokeColor: string;
     strokeWidth: number;
     fillColor: string;
-    extra: Serializable | null;
+    extra: TExtra | null;
     zIndex: number | null;
-    onClick: OnCircleEventHandler | null;
+    onClick: OnCircleEventHandler<TExtra> | null;
     /**
      * Called once each time this overlay goes from not being on the map to being on it:
      * after the map SDK's object for it has been created, or, when it is drawn in tiles,
@@ -4016,18 +4046,18 @@ interface CircleState {
      * Like `onClick`, it is not part of the id, fingerprint, equality or hash: replacing
      * it redraws nothing.
      */
-    onAdded: OnCircleAddedHandler | null;
+    onAdded: OnCircleAddedHandler<TExtra> | null;
     readonly revision?: number;
     readonly changedFields?: number;
     fingerPrint(): CircleFingerPrint;
-    copy(opts?: CircleStateCopyParams): CircleState;
+    copy(opts?: CircleStateCopyParams<TExtra>): CircleState<TExtra>;
     equals(other: unknown): boolean;
     hashCode(): number;
     asObservable(): {
         subscribe: (fn: (fp: CircleFingerPrint) => void) => () => void;
     };
 }
-interface CircleStateCopyParams {
+interface CircleStateCopyParams<TExtra extends Serializable = Serializable> {
     center?: GeoPoint;
     radiusMeters?: number;
     geodesic?: boolean;
@@ -4035,13 +4065,13 @@ interface CircleStateCopyParams {
     strokeColor?: string;
     strokeWidth?: number;
     fillColor?: string;
-    extra?: Serializable | null;
+    extra?: TExtra | null;
     zIndex?: number | null;
-    onClick?: OnCircleEventHandler | null;
-    onAdded?: OnCircleAddedHandler | null;
+    onClick?: OnCircleEventHandler<TExtra> | null;
+    onAdded?: OnCircleAddedHandler<TExtra> | null;
     id?: string | null;
 }
-type CircleStateParams = {
+type CircleStateParams<TExtra extends Serializable = Serializable> = {
     center: GeoPoint;
     radiusMeters: number;
     geodesic?: boolean;
@@ -4049,13 +4079,13 @@ type CircleStateParams = {
     strokeColor?: string;
     strokeWidth?: number;
     fillColor?: string;
-    extra?: Serializable | null;
+    extra?: TExtra | null;
     zIndex?: number | null;
-    onClick?: OnCircleEventHandler | null;
-    onAdded?: OnCircleAddedHandler | null;
+    onClick?: OnCircleEventHandler<TExtra> | null;
+    onAdded?: OnCircleAddedHandler<TExtra> | null;
     id?: string | null;
 };
-declare function createCircleState(params: CircleStateParams): CircleState;
+declare function createCircleState<TExtra extends Serializable = Serializable>(params: CircleStateParams<TExtra>): CircleState<TExtra>;
 
 interface GroundImageFingerPrint {
     id: number;
@@ -4066,14 +4096,22 @@ interface GroundImageFingerPrint {
     clickable: number;
     extra: number;
 }
-interface GroundImageEvent {
-    state: GroundImageState;
+interface GroundImageEvent<TExtra extends Serializable = Serializable> {
+    state: GroundImageState<TExtra>;
     clicked: GeoPoint | null;
 }
-type OnGroundImageEventHandler = (event: GroundImageEvent) => void;
+type OnGroundImageEventHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(event: GroundImageEvent<TExtra>): void;
+}["bivarianceHack"];
 /** Receives the state whose overlay was just added to the map. See `GroundImageState.onAdded`. */
-type OnGroundImageAddedHandler = (state: GroundImageState) => void;
-interface GroundImageState {
+type OnGroundImageAddedHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(state: GroundImageState<TExtra>): void;
+}["bivarianceHack"];
+/**
+ * `TExtra` は `extra` の型。`createGroundImageState<MyExtra>({ ... })` のように指定すると、
+ * `state.extra` やクリックイベントの `state.extra` がその型で読める。省略時は `Serializable`。
+ */
+interface GroundImageState<TExtra extends Serializable = Serializable> {
     readonly id: string;
     bounds: GeoRectBounds;
     imageUrl: string;
@@ -4088,8 +4126,8 @@ interface GroundImageState {
      * 渡すプロバイダがあるため（CircleState と同じ）。
      */
     clickable: boolean;
-    extra: Serializable | null;
-    onClick: OnGroundImageEventHandler | null;
+    extra: TExtra | null;
+    onClick: OnGroundImageEventHandler<TExtra> | null;
     /**
      * Called once each time this overlay goes from not being on the map to being on it:
      * after the map SDK's object for it has been created, or, when it is drawn in tiles,
@@ -4102,38 +4140,38 @@ interface GroundImageState {
      * Like `onClick`, it is not part of the id, fingerprint, equality or hash: replacing
      * it redraws nothing.
      */
-    onAdded: OnGroundImageAddedHandler | null;
+    onAdded: OnGroundImageAddedHandler<TExtra> | null;
     fingerPrint(): GroundImageFingerPrint;
-    copy(opts?: GroundImageStateCopyParams): GroundImageState;
+    copy(opts?: GroundImageStateCopyParams<TExtra>): GroundImageState<TExtra>;
     equals(other: unknown): boolean;
     hashCode(): number;
     asObservable(): {
         subscribe: (fn: (fp: GroundImageFingerPrint) => void) => () => void;
     };
 }
-interface GroundImageStateCopyParams {
+interface GroundImageStateCopyParams<TExtra extends Serializable = Serializable> {
     bounds?: GeoRectBounds;
     imageUrl?: string;
     opacity?: number;
     tileSize?: number;
     clickable?: boolean;
-    extra?: Serializable | null;
-    onClick?: OnGroundImageEventHandler | null;
-    onAdded?: OnGroundImageAddedHandler | null;
+    extra?: TExtra | null;
+    onClick?: OnGroundImageEventHandler<TExtra> | null;
+    onAdded?: OnGroundImageAddedHandler<TExtra> | null;
     id?: string | null;
 }
 declare const GROUND_IMAGE_DEFAULT_TILE_SIZE = 512;
-declare function createGroundImageState(params: {
+declare function createGroundImageState<TExtra extends Serializable = Serializable>(params: {
     bounds: GeoRectBounds;
     imageUrl: string;
     opacity?: number;
     tileSize?: number;
     clickable?: boolean;
     id?: string | null;
-    extra?: Serializable | null;
-    onClick?: OnGroundImageEventHandler | null;
-    onAdded?: OnGroundImageAddedHandler | null;
-}): GroundImageState;
+    extra?: TExtra | null;
+    onClick?: OnGroundImageEventHandler<TExtra> | null;
+    onAdded?: OnGroundImageAddedHandler<TExtra> | null;
+}): GroundImageState<TExtra>;
 
 /**
  * Abstract base class implementing the listener-management contract of MapViewControllerInterface.

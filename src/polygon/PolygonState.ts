@@ -16,17 +16,27 @@ export interface PolygonFingerPrint {
     extra: number;
 }
 
-export interface PolygonEvent {
-    state: PolygonState;
+export interface PolygonEvent<TExtra extends Serializable = Serializable> {
+    state: PolygonState<TExtra>;
     clicked: GeoPoint;
 }
 
-export type OnPolygonEventHandler = (event: PolygonEvent) => void;
+// メソッド記法で引数を双変にする（OnMarkerEventHandler と同じ）。関数型のままだと
+// `PolygonState<MyExtra>` を `PolygonState` として渡せなくなる。
+export type OnPolygonEventHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(event: PolygonEvent<TExtra>): void;
+}["bivarianceHack"];
 
 /** Receives the state whose overlay was just added to the map. See `PolygonState.onAdded`. */
-export type OnPolygonAddedHandler = (state: PolygonState) => void;
+export type OnPolygonAddedHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(state: PolygonState<TExtra>): void;
+}["bivarianceHack"];
 
-export interface PolygonState {
+/**
+ * `TExtra` は `extra` の型。`createPolygonState<MyExtra>({ ... })` のように指定すると、
+ * `state.extra` やクリックイベントの `state.extra` がその型で読める。省略時は `Serializable`。
+ */
+export interface PolygonState<TExtra extends Serializable = Serializable> {
     readonly id: string;
     points: GeoPoint[];
     holes: GeoPoint[][];
@@ -44,8 +54,8 @@ export interface PolygonState {
      */
     clickable: boolean;
     zIndex: number;
-    extra: Serializable | null;
-    onClick: OnPolygonEventHandler | null;
+    extra: TExtra | null;
+    onClick: OnPolygonEventHandler<TExtra> | null;
     /**
      * Called once each time this overlay goes from not being on the map to being on it:
      * after the map SDK's object for it has been created, or, when it is drawn in tiles,
@@ -58,15 +68,15 @@ export interface PolygonState {
      * Like `onClick`, it is not part of the id, fingerprint, equality or hash: replacing
      * it redraws nothing.
      */
-    onAdded: OnPolygonAddedHandler | null;
+    onAdded: OnPolygonAddedHandler<TExtra> | null;
     fingerPrint(): PolygonFingerPrint;
-    copy(opts?: PolygonStateCopyParams): PolygonState;
+    copy(opts?: PolygonStateCopyParams<TExtra>): PolygonState<TExtra>;
     equals(other: unknown): boolean;
     hashCode(): number;
     asObservable(): { subscribe: (fn: (fp: PolygonFingerPrint) => void) => () => void };
 }
 
-export interface PolygonStateCopyParams {
+export interface PolygonStateCopyParams<TExtra extends Serializable = Serializable> {
     points?: GeoPoint[];
     holes?: GeoPoint[][];
     id?: string | null;
@@ -76,9 +86,9 @@ export interface PolygonStateCopyParams {
     geodesic?: boolean;
     clickable?: boolean;
     zIndex?: number;
-    extra?: Serializable | null;
-    onClick?: OnPolygonEventHandler | null;
-    onAdded?: OnPolygonAddedHandler | null;
+    extra?: TExtra | null;
+    onClick?: OnPolygonEventHandler<TExtra> | null;
+    onAdded?: OnPolygonAddedHandler<TExtra> | null;
 }
 
 function listHashCode(list: GeoPoint[]): number {
@@ -114,7 +124,7 @@ const fingerPrintEquals = (a: PolygonFingerPrint, b: PolygonFingerPrint): boolea
     a.holes === b.holes &&
     a.extra === b.extra;
 
-type PolygonStateParams = {
+type PolygonStateParams<TExtra extends Serializable = Serializable> = {
     points: GeoPoint[];
     holes?: GeoPoint[][];
     id?: string | null;
@@ -124,9 +134,9 @@ type PolygonStateParams = {
     geodesic?: boolean;
     clickable?: boolean;
     zIndex?: number;
-    extra?: Serializable | null;
-    onClick?: OnPolygonEventHandler | null;
-    onAdded?: OnPolygonAddedHandler | null;
+    extra?: TExtra | null;
+    onClick?: OnPolygonEventHandler<TExtra> | null;
+    onAdded?: OnPolygonAddedHandler<TExtra> | null;
 };
 
 const polygonMutationListeners = new Set<(state: PolygonState) => void>();
@@ -148,7 +158,7 @@ type FingerPrintSubject = ReturnType<typeof createSubject<PolygonFingerPrint>>;
  * about 3.5 KB each before any points, and a subject that collectors on the shared
  * channel never read.
  */
-class PolygonStateValue implements PolygonState {
+class PolygonStateValue<TExtra extends Serializable = Serializable> implements PolygonState<TExtra> {
     readonly id: string;
 
     private _points: GeoPoint[];
@@ -167,14 +177,14 @@ class PolygonStateValue implements PolygonState {
     private _geodesic: boolean;
     private _clickable: boolean;
     private _zIndex: number;
-    private _extra: Serializable | null;
-    private _onClick: OnPolygonEventHandler | null;
-    private _onAdded: OnPolygonAddedHandler | null;
+    private _extra: TExtra | null;
+    private _onClick: OnPolygonEventHandler<TExtra> | null;
+    private _onAdded: OnPolygonAddedHandler<TExtra> | null;
 
     // Created on the first asObservable() call.
     private _subject: FingerPrintSubject | null = null;
 
-    constructor(params: PolygonStateParams) {
+    constructor(params: PolygonStateParams<TExtra>) {
         this._points = params.points;
         this._pointsHash = listHashCode(this._points);
         this._holes = params.holes ?? [];
@@ -262,16 +272,16 @@ class PolygonStateValue implements PolygonState {
         this.changed();
     }
     get extra() { return this._extra; }
-    set extra(v: Serializable | null) {
+    set extra(v: TExtra | null) {
         const unchanged = (v == null ? 0 : hashObj(v)) === (this._extra == null ? 0 : hashObj(this._extra));
         this._extra = v;
         if (!unchanged) this.changed();
     }
     // onClick and onAdded are not part of the fingerprint: changing them redraws nothing.
     get onClick() { return this._onClick; }
-    set onClick(v: OnPolygonEventHandler | null) { this._onClick = v; }
+    set onClick(v: OnPolygonEventHandler<TExtra> | null) { this._onClick = v; }
     get onAdded() { return this._onAdded; }
-    set onAdded(v: OnPolygonAddedHandler | null) { this._onAdded = v; }
+    set onAdded(v: OnPolygonAddedHandler<TExtra> | null) { this._onAdded = v; }
 
     fingerPrint(): PolygonFingerPrint {
         return {
@@ -307,8 +317,8 @@ class PolygonStateValue implements PolygonState {
      * 増やした図形が元の図形を上書きして 1 つにしか見えなかった。
      * 同じ図形として更新したいときは `copy({ id: state.id, ... })` と明示する。
      */
-    copy(opts: PolygonStateCopyParams = {}): PolygonState {
-        return createPolygonState({
+    copy(opts: PolygonStateCopyParams<TExtra> = {}): PolygonState<TExtra> {
+        return createPolygonState<TExtra>({
             id: opts.id ?? null,
             points: opts.points ?? this._points,
             holes: "holes" in opts ? opts.holes ?? [] : this._holes,
@@ -342,6 +352,8 @@ class PolygonStateValue implements PolygonState {
     }
 }
 
-export function createPolygonState(params: PolygonStateParams): PolygonState {
-    return new PolygonStateValue(params);
+export function createPolygonState<TExtra extends Serializable = Serializable>(
+    params: PolygonStateParams<TExtra>,
+): PolygonState<TExtra> {
+    return new PolygonStateValue<TExtra>(params);
 }

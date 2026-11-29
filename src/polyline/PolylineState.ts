@@ -14,17 +14,27 @@ export interface PolylineFingerPrint {
     extra: number;
 }
 
-export interface PolylineEvent {
-    state: PolylineState;
+export interface PolylineEvent<TExtra extends Serializable = Serializable> {
+    state: PolylineState<TExtra>;
     clicked: GeoPoint;
 }
 
-export type OnPolylineEventHandler = (event: PolylineEvent) => void;
+// メソッド記法で引数を双変にする（OnMarkerEventHandler と同じ）。関数型のままだと
+// `PolylineState<MyExtra>` を `PolylineState` として渡せなくなる。
+export type OnPolylineEventHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(event: PolylineEvent<TExtra>): void;
+}["bivarianceHack"];
 
 /** Receives the state whose overlay was just added to the map. See `PolylineState.onAdded`. */
-export type OnPolylineAddedHandler = (state: PolylineState) => void;
+export type OnPolylineAddedHandler<TExtra extends Serializable = Serializable> = {
+    bivarianceHack(state: PolylineState<TExtra>): void;
+}["bivarianceHack"];
 
-export interface PolylineState {
+/**
+ * `TExtra` は `extra` の型。`createPolylineState<MyExtra>({ ... })` のように指定すると、
+ * `state.extra` やクリックイベントの `state.extra` がその型で読める。省略時は `Serializable`。
+ */
+export interface PolylineState<TExtra extends Serializable = Serializable> {
     readonly id: string;
     points: GeoPoint[];
     strokeColor: string;
@@ -40,8 +50,8 @@ export interface PolylineState {
      */
     clickable: boolean;
     zIndex: number;
-    extra: Serializable | null;
-    onClick: OnPolylineEventHandler | null;
+    extra: TExtra | null;
+    onClick: OnPolylineEventHandler<TExtra> | null;
     /**
      * Called once each time this overlay goes from not being on the map to being on it:
      * after the map SDK's object for it has been created, or, when it is drawn in tiles,
@@ -54,15 +64,15 @@ export interface PolylineState {
      * Like `onClick`, it is not part of the id, fingerprint, equality or hash: replacing
      * it redraws nothing.
      */
-    onAdded: OnPolylineAddedHandler | null;
+    onAdded: OnPolylineAddedHandler<TExtra> | null;
     fingerPrint(): PolylineFingerPrint;
-    copy(opts?: PolylineStateCopyParams): PolylineState;
+    copy(opts?: PolylineStateCopyParams<TExtra>): PolylineState<TExtra>;
     equals(other: unknown): boolean;
     hashCode(): number;
     asObservable(): { subscribe: (fn: (fp: PolylineFingerPrint) => void) => () => void };
 }
 
-export interface PolylineStateCopyParams {
+export interface PolylineStateCopyParams<TExtra extends Serializable = Serializable> {
     points?: GeoPoint[];
     id?: string | null;
     strokeColor?: string;
@@ -70,9 +80,9 @@ export interface PolylineStateCopyParams {
     geodesic?: boolean;
     clickable?: boolean;
     zIndex?: number;
-    extra?: Serializable | null;
-    onClick?: OnPolylineEventHandler | null;
-    onAdded?: OnPolylineAddedHandler | null;
+    extra?: TExtra | null;
+    onClick?: OnPolylineEventHandler<TExtra> | null;
+    onAdded?: OnPolylineAddedHandler<TExtra> | null;
 }
 
 function listHashCode(list: GeoPoint[]): number {
@@ -99,7 +109,7 @@ const fingerPrintEquals = (a: PolylineFingerPrint, b: PolylineFingerPrint): bool
     a.points === b.points &&
     a.extra === b.extra;
 
-type PolylineStateParams = {
+type PolylineStateParams<TExtra extends Serializable = Serializable> = {
     points: GeoPoint[];
     id?: string | null;
     strokeColor?: string;
@@ -107,9 +117,9 @@ type PolylineStateParams = {
     geodesic?: boolean;
     clickable?: boolean;
     zIndex?: number;
-    extra?: Serializable | null;
-    onClick?: OnPolylineEventHandler | null;
-    onAdded?: OnPolylineAddedHandler | null;
+    extra?: TExtra | null;
+    onClick?: OnPolylineEventHandler<TExtra> | null;
+    onAdded?: OnPolylineAddedHandler<TExtra> | null;
 };
 
 const polylineMutationListeners = new Set<(state: PolylineState) => void>();
@@ -131,7 +141,7 @@ type FingerPrintSubject = ReturnType<typeof createSubject<PolylineFingerPrint>>;
  * about 3 KB each before any points, and a subject that collectors on the shared
  * channel never read.
  */
-class PolylineStateValue implements PolylineState {
+class PolylineStateValue<TExtra extends Serializable = Serializable> implements PolylineState<TExtra> {
     readonly id: string;
 
     private _points: GeoPoint[];
@@ -143,14 +153,14 @@ class PolylineStateValue implements PolylineState {
     private _geodesic: boolean;
     private _clickable: boolean;
     private _zIndex: number;
-    private _extra: Serializable | null;
-    private _onClick: OnPolylineEventHandler | null;
-    private _onAdded: OnPolylineAddedHandler | null;
+    private _extra: TExtra | null;
+    private _onClick: OnPolylineEventHandler<TExtra> | null;
+    private _onAdded: OnPolylineAddedHandler<TExtra> | null;
 
     // Created on the first asObservable() call.
     private _subject: FingerPrintSubject | null = null;
 
-    constructor(params: PolylineStateParams) {
+    constructor(params: PolylineStateParams<TExtra>) {
         this._points = params.points;
         this._pointsHash = listHashCode(this._points);
         this._strokeColor = params.strokeColor ?? "#000000";
@@ -219,16 +229,16 @@ class PolylineStateValue implements PolylineState {
         this.changed();
     }
     get extra() { return this._extra; }
-    set extra(v: Serializable | null) {
+    set extra(v: TExtra | null) {
         const unchanged = (v == null ? 0 : hashObj(v)) === (this._extra == null ? 0 : hashObj(this._extra));
         this._extra = v;
         if (!unchanged) this.changed();
     }
     // onClick and onAdded are not part of the fingerprint: changing them redraws nothing.
     get onClick() { return this._onClick; }
-    set onClick(v: OnPolylineEventHandler | null) { this._onClick = v; }
+    set onClick(v: OnPolylineEventHandler<TExtra> | null) { this._onClick = v; }
     get onAdded() { return this._onAdded; }
-    set onAdded(v: OnPolylineAddedHandler | null) { this._onAdded = v; }
+    set onAdded(v: OnPolylineAddedHandler<TExtra> | null) { this._onAdded = v; }
 
     fingerPrint(): PolylineFingerPrint {
         return {
@@ -260,8 +270,8 @@ class PolylineStateValue implements PolylineState {
      * 増やした図形が元の図形を上書きして 1 つにしか見えなかった。
      * 同じ図形として更新したいときは `copy({ id: state.id, ... })` と明示する。
      */
-    copy(opts: PolylineStateCopyParams = {}): PolylineState {
-        return createPolylineState({
+    copy(opts: PolylineStateCopyParams<TExtra> = {}): PolylineState<TExtra> {
+        return createPolylineState<TExtra>({
             id: opts.id ?? null,
             points: opts.points ?? this._points,
             strokeColor: opts.strokeColor ?? this._strokeColor,
@@ -293,6 +303,8 @@ class PolylineStateValue implements PolylineState {
     }
 }
 
-export function createPolylineState(params: PolylineStateParams): PolylineState {
-    return new PolylineStateValue(params);
+export function createPolylineState<TExtra extends Serializable = Serializable>(
+    params: PolylineStateParams<TExtra>,
+): PolylineState<TExtra> {
+    return new PolylineStateValue<TExtra>(params);
 }

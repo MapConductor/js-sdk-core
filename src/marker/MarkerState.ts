@@ -15,10 +15,14 @@ import type { OnMarkerEventHandler } from "./OnMarkerEventHandler";
 
 export type Serializable = string | number | boolean | null | { [key: string]: unknown } | unknown[];
 
-export interface MarkerState {
+/**
+ * `TExtra` は `extra` の型。`createMarkerState<MyExtra>({ ... })` のように指定すると、
+ * `state.extra` やイベントハンドラ引数の `extra` がその型で読める。省略時は `Serializable`。
+ */
+export interface MarkerState<TExtra extends Serializable = Serializable> {
     position: GeoPoint;
     readonly id: string;
-    extra: Serializable | null;
+    extra: TExtra | null;
     icon: MarkerIcon | null;
     animation: MarkerAnimation | null;
     clickable: boolean;
@@ -28,12 +32,12 @@ export interface MarkerState {
      * 以前は number 固定で null を 0 に潰していたため、未指定と明示的な 0 を区別できなかった。
      */
     zIndex: number | null;
-    onClick: OnMarkerEventHandler | null;
-    onDragStart: OnMarkerEventHandler | null;
-    onDrag: OnMarkerEventHandler | null;
-    onDragEnd: OnMarkerEventHandler | null;
-    onAnimateStart: OnMarkerEventHandler | null;
-    onAnimateEnd: OnMarkerEventHandler | null;
+    onClick: OnMarkerEventHandler<TExtra> | null;
+    onDragStart: OnMarkerEventHandler<TExtra> | null;
+    onDrag: OnMarkerEventHandler<TExtra> | null;
+    onDragEnd: OnMarkerEventHandler<TExtra> | null;
+    onAnimateStart: OnMarkerEventHandler<TExtra> | null;
+    onAnimateEnd: OnMarkerEventHandler<TExtra> | null;
     /**
      * Called once each time this marker goes from not being on the map to being on it:
      * after the map SDK's marker has been created, or, when it is drawn in tiles, after
@@ -46,7 +50,7 @@ export interface MarkerState {
      * Like `onClick`, it is not part of the id, fingerprint, equality or hash: replacing
      * it redraws nothing.
      */
-    onAdded: OnMarkerEventHandler | null;
+    onAdded: OnMarkerEventHandler<TExtra> | null;
     animate(animation: MarkerAnimation | null): void;
     getAnimation(): MarkerAnimation | null;
     setPosition(position: GeoPoint): void;
@@ -54,7 +58,7 @@ export interface MarkerState {
     setClickable(clickable: boolean): void;
     setDraggable(draggable: boolean): void;
     setZIndex(zIndex: number | null): void;
-    copy(opts?: MarkerStateCopyParams): MarkerState;
+    copy(opts?: MarkerStateCopyParams<TExtra>): MarkerState<TExtra>;
     equals(other: unknown): boolean;
     hashCode(): number;
     fingerPrint(): MarkerFingerPrint;
@@ -63,44 +67,46 @@ export interface MarkerState {
     };
 }
 
-export interface MarkerStateCopyParams {
+export interface MarkerStateCopyParams<TExtra extends Serializable = Serializable> {
     id?: string | null;
     position?: GeoPoint;
-    extra?: Serializable | null;
+    extra?: TExtra | null;
     icon?: MarkerIcon | null;
     animation?: MarkerAnimation | null;
     zIndex?: number | null;
     clickable?: boolean | null;
     draggable?: boolean | null;
-    onClick?: OnMarkerEventHandler | null;
-    onDragStart?: OnMarkerEventHandler | null;
-    onDrag?: OnMarkerEventHandler | null;
-    onDragEnd?: OnMarkerEventHandler | null;
-    onAnimateStart?: OnMarkerEventHandler | null;
-    onAnimateEnd?: OnMarkerEventHandler | null;
-    onAdded?: OnMarkerEventHandler | null;
+    onClick?: OnMarkerEventHandler<TExtra> | null;
+    onDragStart?: OnMarkerEventHandler<TExtra> | null;
+    onDrag?: OnMarkerEventHandler<TExtra> | null;
+    onDragEnd?: OnMarkerEventHandler<TExtra> | null;
+    onAnimateStart?: OnMarkerEventHandler<TExtra> | null;
+    onAnimateEnd?: OnMarkerEventHandler<TExtra> | null;
+    onAdded?: OnMarkerEventHandler<TExtra> | null;
 }
 
-export interface CreateMarkerStateParams {
+export interface CreateMarkerStateParams<TExtra extends Serializable = Serializable> {
     position: GeoPoint;
     id?: string | null;
-    extra?: Serializable | null;
+    extra?: TExtra | null;
     icon?: MarkerIcon | null;
     animation?: MarkerAnimation | null;
     zIndex?: number | null;
     clickable?: boolean;
     draggable?: boolean;
-    onClick?: OnMarkerEventHandler | null;
-    onDragStart?: OnMarkerEventHandler | null;
-    onDrag?: OnMarkerEventHandler | null;
-    onDragEnd?: OnMarkerEventHandler | null;
-    onAnimateStart?: OnMarkerEventHandler | null;
-    onAnimateEnd?: OnMarkerEventHandler | null;
-    onAdded?: OnMarkerEventHandler | null;
+    onClick?: OnMarkerEventHandler<TExtra> | null;
+    onDragStart?: OnMarkerEventHandler<TExtra> | null;
+    onDrag?: OnMarkerEventHandler<TExtra> | null;
+    onDragEnd?: OnMarkerEventHandler<TExtra> | null;
+    onAnimateStart?: OnMarkerEventHandler<TExtra> | null;
+    onAnimateEnd?: OnMarkerEventHandler<TExtra> | null;
+    onAdded?: OnMarkerEventHandler<TExtra> | null;
 }
 
-export function createMarkerState(params: CreateMarkerStateParams): MarkerState {
-    return new MarkerStateImpl(params);
+export function createMarkerState<TExtra extends Serializable = Serializable>(
+    params: CreateMarkerStateParams<TExtra>,
+): MarkerState<TExtra> {
+    return new MarkerStateImpl<TExtra>(params);
 }
 
 type FingerPrintSubject = ReturnType<typeof createSubject<MarkerFingerPrint>>;
@@ -112,23 +118,23 @@ type FingerPrintSubject = ReturnType<typeof createSubject<MarkerFingerPrint>>;
  * sets in the thousands (e.g. all post offices in a region), where closure + Subject allocation
  * per marker was a measurable chunk of the time spent building the marker list.
  */
-class MarkerStateImpl implements MarkerState {
+class MarkerStateImpl<TExtra extends Serializable = Serializable> implements MarkerState<TExtra> {
     readonly id: string;
 
     private _position: GeoPoint;
-    private _extra: Serializable | null;
+    private _extra: TExtra | null;
     private _icon: MarkerIcon | null;
     private _animation: MarkerAnimation | null;
     private _clickable: boolean;
     private _draggable: boolean;
     private _zIndex: number | null;
-    private _onClick: OnMarkerEventHandler | null;
-    private _onDragStart: OnMarkerEventHandler | null;
-    private _onDrag: OnMarkerEventHandler | null;
-    private _onDragEnd: OnMarkerEventHandler | null;
-    private _onAnimateStart: OnMarkerEventHandler | null;
-    private _onAnimateEnd: OnMarkerEventHandler | null;
-    private _onAdded: OnMarkerEventHandler | null;
+    private _onClick: OnMarkerEventHandler<TExtra> | null;
+    private _onDragStart: OnMarkerEventHandler<TExtra> | null;
+    private _onDrag: OnMarkerEventHandler<TExtra> | null;
+    private _onDragEnd: OnMarkerEventHandler<TExtra> | null;
+    private _onAnimateStart: OnMarkerEventHandler<TExtra> | null;
+    private _onAnimateEnd: OnMarkerEventHandler<TExtra> | null;
+    private _onAdded: OnMarkerEventHandler<TExtra> | null;
     // 読み込みを待っているアイコン。同じアイコンを何度代入しても待ちを重ねない。
     private _watchedIcon: MarkerIcon | null = null;
 
@@ -139,7 +145,7 @@ class MarkerStateImpl implements MarkerState {
     // marker that would otherwise go unused.
     private _subject: FingerPrintSubject | null = null;
 
-    constructor(params: CreateMarkerStateParams) {
+    constructor(params: CreateMarkerStateParams<TExtra>) {
         this._position = params.position;
         this._extra = params.extra ?? null;
         this._icon = params.icon ?? null;
@@ -175,10 +181,10 @@ class MarkerStateImpl implements MarkerState {
         this.setPosition(nextPosition);
     }
 
-    get extra(): Serializable | null {
+    get extra(): TExtra | null {
         return this._extra;
     }
-    set extra(nextExtra: Serializable | null) {
+    set extra(nextExtra: TExtra | null) {
         this._extra = nextExtra;
         this.emit();
     }
@@ -218,58 +224,58 @@ class MarkerStateImpl implements MarkerState {
         this.setZIndex(nextZIndex);
     }
 
-    get onAdded(): OnMarkerEventHandler | null {
+    get onAdded(): OnMarkerEventHandler<TExtra> | null {
         return this._onAdded;
     }
     // No emit: onAdded is not part of the fingerprint, so changing it redraws nothing.
-    set onAdded(listener: OnMarkerEventHandler | null) {
+    set onAdded(listener: OnMarkerEventHandler<TExtra> | null) {
         this._onAdded = listener;
     }
 
-    get onClick(): OnMarkerEventHandler | null {
+    get onClick(): OnMarkerEventHandler<TExtra> | null {
         return this._onClick;
     }
-    set onClick(listener: OnMarkerEventHandler | null) {
+    set onClick(listener: OnMarkerEventHandler<TExtra> | null) {
         this._onClick = listener;
         this.emit();
     }
 
-    get onDragStart(): OnMarkerEventHandler | null {
+    get onDragStart(): OnMarkerEventHandler<TExtra> | null {
         return this._onDragStart;
     }
-    set onDragStart(listener: OnMarkerEventHandler | null) {
+    set onDragStart(listener: OnMarkerEventHandler<TExtra> | null) {
         this._onDragStart = listener;
         this.emit();
     }
 
-    get onDrag(): OnMarkerEventHandler | null {
+    get onDrag(): OnMarkerEventHandler<TExtra> | null {
         return this._onDrag;
     }
-    set onDrag(listener: OnMarkerEventHandler | null) {
+    set onDrag(listener: OnMarkerEventHandler<TExtra> | null) {
         this._onDrag = listener;
         this.emit();
     }
 
-    get onDragEnd(): OnMarkerEventHandler | null {
+    get onDragEnd(): OnMarkerEventHandler<TExtra> | null {
         return this._onDragEnd;
     }
-    set onDragEnd(listener: OnMarkerEventHandler | null) {
+    set onDragEnd(listener: OnMarkerEventHandler<TExtra> | null) {
         this._onDragEnd = listener;
         this.emit();
     }
 
-    get onAnimateStart(): OnMarkerEventHandler | null {
+    get onAnimateStart(): OnMarkerEventHandler<TExtra> | null {
         return this._onAnimateStart;
     }
-    set onAnimateStart(listener: OnMarkerEventHandler | null) {
+    set onAnimateStart(listener: OnMarkerEventHandler<TExtra> | null) {
         this._onAnimateStart = listener;
         this.emit();
     }
 
-    get onAnimateEnd(): OnMarkerEventHandler | null {
+    get onAnimateEnd(): OnMarkerEventHandler<TExtra> | null {
         return this._onAnimateEnd;
     }
-    set onAnimateEnd(listener: OnMarkerEventHandler | null) {
+    set onAnimateEnd(listener: OnMarkerEventHandler<TExtra> | null) {
         this._onAnimateEnd = listener;
         this.emit();
     }
@@ -342,11 +348,11 @@ class MarkerStateImpl implements MarkerState {
      * 見なすので、copy で増やしたマーカーが元のマーカーを上書きして 1 個にしか見えなかった。
      * 同じマーカーとして動かしたいときは `copy({ id: state.id, ... })` と明示する。
      */
-    copy(opts: MarkerStateCopyParams = {}): MarkerState {
-        const has = (key: keyof MarkerStateCopyParams): boolean =>
+    copy(opts: MarkerStateCopyParams<TExtra> = {}): MarkerState<TExtra> {
+        const has = (key: keyof MarkerStateCopyParams<TExtra>): boolean =>
             Object.prototype.hasOwnProperty.call(opts, key);
 
-        return createMarkerState({
+        return createMarkerState<TExtra>({
             id: opts.id ?? null,
             position: has("position") ? opts.position! : this._position,
             extra: has("extra") ? opts.extra ?? null : this._extra,
