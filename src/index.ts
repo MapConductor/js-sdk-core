@@ -1,6 +1,7 @@
 export * from './base';
 export * from './circle';
 export * from './polygon';
+export * from './rectangle';
 export * from './polyline';
 export * from './groundimage';
 export * from './raster';
