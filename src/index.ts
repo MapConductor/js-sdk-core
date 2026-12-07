@@ -6,6 +6,7 @@ export * from './polyline';
 export * from './groundimage';
 export * from './raster';
 export * from './tileserver';
+export * from './pmtiles';
 export * from './zoom';
 export * from './conformance';
 export * from './controller';
