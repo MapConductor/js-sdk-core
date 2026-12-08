@@ -22,7 +22,7 @@ const source = readFileSync(new URL('../dist/tile-sw.js', import.meta.url), 'utf
  * OffscreenCanvas は与えない。与えなければ `canRenderOffscreen()` が偽になり、
  * ページ（メインスレッド）へ回す経路に入る。空と失敗の区別が要るのはそこ。
  */
-function loadWorker({ client }) {
+function loadWorker({ client, timers = { setTimeout, clearTimeout } }) {
     const listeners = new Map();
     // ワーカーが開いたポートは、閉じるまでイベントループを掴んだままになる
     // （node --test の子プロセスが終われなくなる）。作った端を控えておいて、
@@ -48,8 +48,8 @@ function loadWorker({ client }) {
         Response,
         URL,
         MessageChannel: TrackedMessageChannel,
-        setTimeout,
-        clearTimeout,
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
         console: { log: () => {}, warn: () => {}, debug: () => {}, error: () => {} },
     };
     context.globalThis = context;
@@ -67,10 +67,10 @@ function loadWorker({ client }) {
 }
 
 /** 1 枚分の fetch を投げ、返ってきた Response を待つ。 */
-function fetchTile(onFetch, pathname = '/__tiles/route/256/10/1/2.png', headers = new Headers()) {
+function fetchTile(onFetch, pathname = '/__tiles/route/256/10/1/2.png', headers = new Headers(), signal = undefined) {
     return new Promise((resolve, reject) => {
         onFetch({
-            request: { url: `https://example.test${pathname}`, headers },
+            request: { url: `https://example.test${pathname}`, headers, signal },
             clientId: 'client-1',
             respondWith: (value) => Promise.resolve(value).then(resolve, reject),
         });
@@ -158,4 +158,90 @@ test('地図からの要求は、知らない経路でも今まで通りペー�
     worker.close();
     assert.equal(asked, 1);
     assert.equal(response.status, 200);
+});
+
+// 地図がズームやパンで要らなくなったタイルを描き続けると、画面に残るタイルがその後ろで
+// 待たされる。ピンチ 1 回で途中のズームのタイルが数十枚積まれ、5 秒の打ち切りで失敗に
+// なって地図がまた要求する（Pixel 5a で 1 回のピンチに 6 秒以上）。地図が要求を捨てたら
+// ページに伝え、待つのもやめる。ただし Chromium はページ側の中止を SW の request.signal に
+// 伝えないので、そこでは下の 5 秒打ち切りの中止だけが届く。
+
+/** 答えず、届いたポートと、そのポートに来た中止の知らせを控えるページ。 */
+function pageHolding() {
+    const seen = { requests: 0, aborts: 0 };
+    return {
+        seen,
+        type: 'window',
+        focused: true,
+        postMessage: (message, transfer) => {
+            seen.requests++;
+            transfer[0].onmessage = (event) => {
+                if (event.data?.type === 'abort') seen.aborts++;
+            };
+        },
+    };
+}
+
+test('地図が要求を捨てたら、ページに中止を伝えて待たずに返る', async () => {
+    const page = pageHolding();
+    const worker = loadWorker({ client: page });
+    const map = new AbortController();
+    const started = Date.now();
+    const pending = fetchTile(worker.onFetch, undefined, undefined, map.signal);
+    await new Promise((r) => setTimeout(r, 20));
+    map.abort();
+    await pending;
+    await new Promise((r) => setTimeout(r, 20));
+    worker.close();
+    assert.ok(Date.now() - started < 1000, '5 秒の打ち切りを待ってはいけない');
+    assert.equal(page.seen.requests, 1);
+    assert.equal(page.seen.aborts, 1, 'ページが描くのをやめられるように知らせる');
+});
+
+// Chromium は地図が捨てた要求を SW に伝えない（FetchEvent の signal が発火しない）。
+// そこで頼れるのは 5 秒の打ち切りだけで、打ち切った後もページが描き続けると、
+// 地図が要求し直した同じタイルをもう一度描くことになる。
+test('5 秒で打ち切ったら、ページにも中止を伝える', async () => {
+    const page = pageHolding();
+    // 5 秒を待たずに打ち切らせる。
+    const fast = {
+        setTimeout: (fn, ms) => setTimeout(fn, ms >= 5000 ? 10 : ms),
+        clearTimeout,
+    };
+    const worker = loadWorker({ client: page, timers: fast });
+    const response = await fetchTile(worker.onFetch);
+    await new Promise((r) => setTimeout(r, 20));
+    worker.close();
+    assert.equal(response.status, 503, '地図が要求し直せるように失敗で返す');
+    assert.equal(page.seen.aborts, 1, 'ページが答えを描き続けないように知らせる');
+});
+
+test('捨てられた後の要求はページへ回さない', async () => {
+    const page = pageHolding();
+    const worker = loadWorker({ client: page });
+    const map = new AbortController();
+    map.abort();
+    await fetchTile(worker.onFetch, undefined, undefined, map.signal);
+    worker.close();
+    assert.equal(page.seen.requests, 0);
+});
+
+test('ページは中止の知らせを provider に渡し、捨てられた要求は描かない', async () => {
+    const { LocalTileServer } = await import('../dist/index.mjs');
+    const server = LocalTileServer.startServer();
+    const seen = [];
+    server.register('cancel-route', { renderTile: (request, signal) => { seen.push(signal); return null; } });
+    try {
+        const live = new AbortController();
+        await server.handleFetchOutcome('cancel-route', { x: 0, y: 0, z: 0 }, live.signal);
+        assert.equal(seen[0], live.signal);
+
+        const gone = new AbortController();
+        gone.abort();
+        const outcome = await server.handleFetchOutcome('cancel-route', { x: 0, y: 0, z: 0 }, gone.signal);
+        assert.equal(outcome.kind, 'failed', '空と答えると地図が穴を覚える');
+        assert.equal(seen.length, 1);
+    } finally {
+        server.unregister('cancel-route');
+    }
 });

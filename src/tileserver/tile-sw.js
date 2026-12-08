@@ -1706,17 +1706,46 @@ function routeMissingResponse() {
     });
 }
 
-function postMessageRender(client, pathname) {
+function postMessageRender(client, pathname, signal) {
     return new Promise((resolve) => {
+        // The map gave up on this tile before it was asked for: the answer
+        // would be thrown away unread.
+        if (signal?.aborted) {
+            resolve(failedTileResponse());
+            return;
+        }
         const channel = new MessageChannel();
         // A page that never answered has not told us the tile is empty.
+        // Answered as failed, so the map asks for the tile again; the page is
+        // told to stop, or it goes on drawing an answer nobody reads -- the
+        // same tile twice, ahead of the ones still waiting.
         const timeout = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            channel.port1.onmessage = null;
+            channel.port1.postMessage({ type: 'abort' });
             console.warn('[tile-sw] main thread did not answer in 5s for', pathname);
             resolve(failedTileResponse());
         }, 5000);
+        // The map zoomed or panned past this tile. Tell the page, so the
+        // provider stops drawing it ahead of the tiles still on screen, and
+        // stop waiting: whatever is answered now is not read.
+        //
+        // Chromium never fires this (Chrome 159, Brave on Android): aborting
+        // the page's fetch does not abort the request the service worker
+        // sees. There the 5 s above is the only end, and a provider has to
+        // tell stale tiles from the requests themselves -- the vector tile
+        // renderer draws the zoom asked for last first for that reason.
+        function onAbort() {
+            clearTimeout(timeout);
+            channel.port1.onmessage = null;
+            channel.port1.postMessage({ type: 'abort' });
+            resolve(failedTileResponse());
+        }
+        signal?.addEventListener('abort', onAbort, { once: true });
 
         channel.port1.onmessage = (e) => {
             clearTimeout(timeout);
+            signal?.removeEventListener('abort', onAbort);
             const { result, outcome } = e.data;
             if (result) {
                 resolve(pngResponse(result));
@@ -1733,12 +1762,12 @@ function postMessageRender(client, pathname) {
     });
 }
 
-async function mainThreadRender(pathname, clientId) {
+async function mainThreadRender(pathname, clientId, signal) {
     const client = await findWindowClient(clientId);
     // No page to draw it: nobody has said this tile is empty, so do not claim
     // it is. The next request will find a client.
     if (!client) return failedTileResponse();
-    return postMessageRender(client, pathname);
+    return postMessageRender(client, pathname, signal);
 }
 
 /*
@@ -1847,10 +1876,10 @@ self.addEventListener('fetch', (event) => {
                 })
                 .catch((err) => {
                     console.warn('[tile-sw] offscreen failed, falling back to postMessage:', err);
-                    return mainThreadRender(url.pathname, event.clientId);
+                    return mainThreadRender(url.pathname, event.clientId, event.request.signal);
                 }),
         );
     } else {
-        event.respondWith(mainThreadRender(url.pathname, event.clientId));
+        event.respondWith(mainThreadRender(url.pathname, event.clientId, event.request.signal));
     }
 });
