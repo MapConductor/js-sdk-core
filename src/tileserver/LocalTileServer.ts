@@ -330,15 +330,17 @@ export class LocalTileServer {
      * hole the library keeps, with the neighbouring tiles' overhang cut off at
      * its edge.
      */
-    async handleFetchOutcome(routeId: string, request: TileRequest): Promise<TileOutcome> {
+    async handleFetchOutcome(routeId: string, request: TileRequest, signal?: AbortSignal): Promise<TileOutcome> {
         if (this.workerRenderer) {
             return this.dispatchToWorker(routeId, request);
         }
         const provider = this.providers.get(routeId);
         if (!provider) return { kind: 'notFound' };
+        // Nobody is waiting: whatever is answered is thrown away unread.
+        if (signal?.aborted) return { kind: 'failed' };
         let bytes: Uint8Array | null;
         try {
-            bytes = await Promise.resolve(provider.renderTile(request));
+            bytes = await Promise.resolve(provider.renderTile(request, signal));
         } catch (error) {
             console.warn('[LocalTileServer] renderTile threw for', routeId, request, error);
             return { kind: 'failed' };
@@ -453,7 +455,14 @@ export class LocalTileServer {
             }
             const [, routeId, z, x, y, ratio] = match;
             const request: TileRequest = { x: +x, y: +y, z: +z, pixelRatio: parseTilePixelRatio(ratio) };
-            this.handleFetchOutcome(routeId, request).then(
+            // The service worker says on this port when the map stopped
+            // waiting for the tile, so the provider can give it up instead of
+            // drawing it ahead of the tiles still on screen.
+            const cancel = new AbortController();
+            event.ports[0].onmessage = (message: MessageEvent) => {
+                if ((message.data as { type?: string } | null)?.type === 'abort') cancel.abort();
+            };
+            this.handleFetchOutcome(routeId, request, cancel.signal).then(
                 (outcome) => {
                     if (outcome.kind === 'tile') {
                         // Copy before transferring: providers may cache and reuse
