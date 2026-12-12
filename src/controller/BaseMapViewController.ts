@@ -541,6 +541,17 @@ export abstract class BaseMapViewController {
   }
 
   protected notifyCameraMove(camera: MapCameraPosition): void {
+    // 移動中もオーバーレイコントローラへ伝播する（android-sdk の各プロバイダが
+    // カメラ更新のたびに呼ぶ `notifyMapCameraPosition` と同じ）。以前は移動終了時
+    // だけだったので、拡張機能（heatmap のズーム、marker-clustering の再計算）は
+    // 移動中の変化を受け取れなかった。React ではビューの再描画のたびに拡張の effect が
+    // 登録をやり直して初期カメラを読み直すため目立たなかったが、Vue のビューは
+    // カメラ移動で子を描き直さないので、heatmap が古いズームでタイルを描いた。
+    // 組み込みのコントローラの onCameraChanged は位置を覚えるだけなので、
+    // フレームごとに呼んでも重くない。待たずに投げ、移動中の通知を止めない。
+    for (const controller of this.overlayControllers) {
+      void controller.onCameraChanged?.(camera);
+    }
     this.cameraMoveCallback?.(camera);
   }
 
