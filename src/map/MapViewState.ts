@@ -84,6 +84,19 @@ export interface MapViewStateInternal {
    * 暗黙にやっていることを手で書いている）。
    */
   setUISettingsChangeListener(listener: ((settings: MapUISettings) => void) | null): void;
+
+  /**
+   * `mapDesignType` への代入を知るためにプロバイダのビューが購読する。
+   *
+   * React のビューはアプリの再レンダリングのたびに `state.mapDesignType` を読み直すので
+   * これが無くても困らないが、Vue のビューは依存が変わったときだけ描き直すため、フィールド
+   * 代入では attribution もデザイン自体（deck.gl）も古いまま残る。`uiSettings` と同じく
+   * push で伝える。各プロバイダの `mapDesignType` の setter が
+   * {@link MapViewState.notifyMapDesignTypeChanged} を呼ぶ。
+   */
+  setMapDesignTypeChangeListener(
+    listener: ((design: MapDesignTypeInterface<unknown>) => void) | null,
+  ): void;
 }
 
 /**
@@ -159,6 +172,7 @@ export abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInte
   // to its map engine, so no subclass has to reimplement it.
   private _uiSettings: MapUISettings = { ...MapUISettings.Default };
   private _uiSettingsChangeListener: ((settings: MapUISettings) => void) | null = null;
+  private _mapDesignTypeChangeListener: ((design: MapDesignTypeInterface<unknown>) => void) | null = null;
 
   constructor(options: MapViewStateOptions = {}) {
     this.id = options.id ?? createRandomId();
@@ -182,6 +196,22 @@ export abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInte
 
   setUISettingsChangeListener(listener: ((settings: MapUISettings) => void) | null): void {
     this._uiSettingsChangeListener = listener;
+  }
+
+  setMapDesignTypeChangeListener(
+    listener: ((design: MapDesignTypeInterface<unknown>) => void) | null,
+  ): void {
+    this._mapDesignTypeChangeListener = listener;
+  }
+
+  /**
+   * `mapDesignType` が代入されたことを、購読しているビューへ伝える。
+   *
+   * `mapDesignType` は各プロバイダが getter / setter で持つ（型がプロバイダごとに違う）ので、
+   * 基底クラスでは代入を横取りできない。setter の最後で呼ぶこと。
+   */
+  protected notifyMapDesignTypeChanged(): void {
+    this._mapDesignTypeChangeListener?.(this.mapDesignType);
   }
 
   moveCameraTo(cameraPosition: MapCameraPosition, durationMillis?: number): void;

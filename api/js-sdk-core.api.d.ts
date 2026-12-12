@@ -1641,6 +1641,16 @@ interface MapViewStateInternal {
      * 暗黙にやっていることを手で書いている）。
      */
     setUISettingsChangeListener(listener: ((settings: MapUISettings) => void) | null): void;
+    /**
+     * `mapDesignType` への代入を知るためにプロバイダのビューが購読する。
+     *
+     * React のビューはアプリの再レンダリングのたびに `state.mapDesignType` を読み直すので
+     * これが無くても困らないが、Vue のビューは依存が変わったときだけ描き直すため、フィールド
+     * 代入では attribution もデザイン自体（deck.gl）も古いまま残る。`uiSettings` と同じく
+     * push で伝える。各プロバイダの `mapDesignType` の setter が
+     * {@link MapViewState.notifyMapDesignTypeChanged} を呼ぶ。
+     */
+    setMapDesignTypeChangeListener(listener: ((design: MapDesignTypeInterface<unknown>) => void) | null): void;
 }
 /**
  * 公開 state から内部配線（{@link MapViewStateInternal}）を取り出す。
@@ -1698,11 +1708,20 @@ declare abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInt
     protected attachedMapController: MapViewControllerInterface | null;
     private _uiSettings;
     private _uiSettingsChangeListener;
+    private _mapDesignTypeChangeListener;
     constructor(options?: MapViewStateOptions);
     get cameraPosition(): MapCameraPosition;
     get uiSettings(): MapUISettings;
     set uiSettings(value: MapUISettings);
     setUISettingsChangeListener(listener: ((settings: MapUISettings) => void) | null): void;
+    setMapDesignTypeChangeListener(listener: ((design: MapDesignTypeInterface<unknown>) => void) | null): void;
+    /**
+     * `mapDesignType` が代入されたことを、購読しているビューへ伝える。
+     *
+     * `mapDesignType` は各プロバイダが getter / setter で持つ（型がプロバイダごとに違う）ので、
+     * 基底クラスでは代入を横取りできない。setter の最後で呼ぶこと。
+     */
+    protected notifyMapDesignTypeChanged(): void;
     moveCameraTo(cameraPosition: MapCameraPosition, durationMillis?: number): void;
     moveCameraTo(position: GeoPoint, durationMillis?: number): void;
     fitBounds(bounds: GeoRectBounds, padding?: number): void;
