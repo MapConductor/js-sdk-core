@@ -6130,6 +6130,253 @@ declare class PMTilesArchive {
     };
 }
 
+/**
+ * The bytes of SQLite's file format below the B-tree: varints, records and the
+ * order between values.
+ *
+ * https://www.sqlite.org/fileformat2.html#record_format
+ */
+/** A value as SQLite stores it. Integers beyond 2^53 come back as `bigint`. */
+type SqliteValue = null | number | bigint | string | Uint8Array;
+/** The database's text encoding, from byte 56 of the header. */
+type SqliteTextEncoding = 'utf-8' | 'utf-16le' | 'utf-16be';
+
+/**
+ * Just enough of SQLite's CREATE TABLE and CREATE INDEX to read rows: column
+ * names and order, the column that is the rowid, and which columns each index
+ * is built on. Constraints the reader has no use for -- CHECK, REFERENCES,
+ * GENERATED, ON CONFLICT -- are skipped, not checked.
+ */
+/** A column as its table declares it. */
+interface SqliteColumn {
+    readonly name: string;
+    /** The declared type as written, `''` when there is none. */
+    readonly type: string;
+    /** The DEFAULT, when it is a literal; rows written before ALTER TABLE ADD COLUMN take it. */
+    readonly defaultValue: SqliteValue;
+}
+/** A column of an index, in key order. */
+interface SqliteIndexColumn {
+    readonly name: string;
+    readonly descending: boolean;
+}
+
+/** What the 100-byte header at the start of the file says. */
+interface SqliteFileHeader {
+    readonly pageSize: number;
+    /** The page size less the bytes each page reserves at its end for extensions. */
+    readonly usableSize: number;
+    /** Pages in the file, or null when the header's count is stale and cannot be trusted. */
+    readonly pageCount: number | null;
+    readonly textEncoding: SqliteTextEncoding;
+    /** The file was last written in WAL mode; changes not yet checkpointed are not in it. */
+    readonly wal: boolean;
+}
+
+/** A row, by column name as the table declares it. */
+interface SqliteRow {
+    readonly rowid: number;
+    readonly values: Readonly<Record<string, SqliteValue>>;
+}
+/** An index the reader can look rows up through. */
+interface SqliteIndexInfo {
+    readonly name: string;
+    readonly columns: readonly SqliteIndexColumn[];
+}
+/** A table as its schema declares it. */
+interface SqliteTableInfo {
+    readonly name: string;
+    readonly columns: readonly SqliteColumn[];
+    /** The INTEGER PRIMARY KEY column, the rowid under another name; null when there is none. */
+    readonly rowidColumn: string | null;
+    readonly indexes: readonly SqliteIndexInfo[];
+}
+interface SqliteOpenOptions {
+    /** Sent with every request when the database is opened by URL, for auth tokens. */
+    readonly headers?: Record<string, string>;
+    /** Bytes read at a time; neighbouring pages come with the one asked for. Default 64 KiB. */
+    readonly readAheadBytes?: number;
+    /** Bytes of pages kept between reads. Default 16 MiB. */
+    readonly cacheBytes?: number;
+}
+/**
+ * A SQLite database, read-only, read a page at a time: no SQL engine, no
+ * WebAssembly, no third-party code.
+ *
+ * It does what a GeoPackage needs and no more: list the tables, scan one,
+ * fetch a row by rowid, and look rows up by equality through an index. A
+ * remote file is read with HTTP Range requests, so a lookup in a
+ * multi-gigabyte file costs a handful of small reads.
+ *
+ * What it does not read: a file whose latest changes are still in its `-wal`
+ * (the main file is read as of the last checkpoint), WITHOUT ROWID tables,
+ * and indexes on expressions. Text is compared by its UTF-8 bytes, which is
+ * SQLite's BINARY collation for a UTF-8 database.
+ */
+declare class SqliteDatabase {
+    private readonly source;
+    private readonly options;
+    private state;
+    private reloading;
+    private constructor();
+    /**
+     * Opens the database at `location` -- a URL, absolute or relative to the
+     * page -- or read through `source`, and reads its schema.
+     */
+    static open(location: string | PMTilesByteSource, options?: SqliteOpenOptions): Promise<SqliteDatabase>;
+    /** What the file header says. */
+    get header(): SqliteFileHeader;
+    /** The names of the tables, as the schema spells them. */
+    tableNames(): string[];
+    /** The table called `name` (case-insensitive, as in SQL), or undefined. */
+    table(name: string): SqliteTableInfo | undefined;
+    /** Every row of `table`, in rowid order. */
+    rows(table: string, signal?: AbortSignal): AsyncGenerator<SqliteRow>;
+    /** The row of `table` with this rowid, or null. */
+    row(table: string, rowid: number, signal?: AbortSignal): Promise<SqliteRow | null>;
+    /**
+     * The rows of `table` whose columns equal `where`, in index order.
+     *
+     * The lookup goes through an index whose leading columns are exactly the
+     * columns of `where`, in any order; when `where` names only the rowid
+     * column it is a rowid lookup.
+     *
+     * @throws when no index serves `where`. A remote table is not scanned
+     *   instead: that would quietly read the whole file.
+     */
+    lookup(table: string, where: Record<string, SqliteValue>, signal?: AbortSignal): Promise<SqliteRow[]>;
+    /**
+     * Runs `read`, and once more against a fresh schema when the file turned
+     * out to have been replaced on the server meanwhile.
+     */
+    private retryingOnChange;
+    private reload;
+}
+
+/** A row of `gpkg_tile_matrix`: one zoom level of a pyramid. */
+interface GeoPackageTileMatrix {
+    readonly zoomLevel: number;
+    readonly matrixWidth: number;
+    readonly matrixHeight: number;
+    readonly tileWidth: number;
+    readonly tileHeight: number;
+    readonly pixelXSize: number;
+    readonly pixelYSize: number;
+}
+/** What the tiles are, told from their first bytes. */
+type GeoPackageTileFormat = 'png' | 'jpeg' | 'webp' | 'mvt' | 'unknown';
+/** Is `srs` the spherical Mercator the map draws in? */
+declare function isWebMercator(srs: GeoPackageSpatialRefSys | null): boolean;
+/**
+ * A tile table seen through the map's XYZ grid: `getTile(z, x, y)` finds the
+ * GeoPackage tile that is that XYZ tile.
+ *
+ * A zoom level counts only where its tiles line up with XYZ tiles: Web
+ * Mercator, square tiles whose span is the world divided by a power of two,
+ * and a matrix origin on a tile corner. GDAL's GoogleMapsCompatible output is
+ * like that at every level; a pyramid fitted to its data's own bounds may be
+ * like that only at some, and the rest are left out rather than drawn in the
+ * wrong place.
+ */
+declare class GeoPackageTilePyramid {
+    private readonly database;
+    /** The `gpkg_contents` row of the table. */
+    readonly content: GeoPackageContent;
+    /** The zoom levels as written, deepest last. */
+    readonly matrices: readonly GeoPackageTileMatrix[];
+    private readonly levels;
+    /** What the tiles are, from the first one stored. */
+    readonly format: GeoPackageTileFormat;
+    /** The tiles' edge in pixels, at the shallowest level the map can use. */
+    readonly tileSize: number;
+    /** The area covered, in degrees. */
+    readonly bounds: {
+        west: number;
+        south: number;
+        east: number;
+        north: number;
+    };
+    private constructor();
+    /** The XYZ zooms the pyramid has tiles for, shallowest first. */
+    get zooms(): number[];
+    get minZoom(): number;
+    get maxZoom(): number;
+    /**
+     * The XYZ tile `z`/`x`/`y` (y down, as GeoPackage rows are), as stored --
+     * an image, or an MVT tile with any gzip taken off; null when there is no
+     * tile there.
+     *
+     * @throws when it cannot be read now -- the network, not the file
+     */
+    getTile(z: number, x: number, y: number, signal?: AbortSignal): Promise<Uint8Array | null>;
+}
+
+/** A row of `gpkg_contents`: one table of tiles or features. */
+interface GeoPackageContent {
+    readonly tableName: string;
+    /** `'tiles'`, `'features'`, `'attributes'`, or an extension's own word such as `'vector-tiles'`. */
+    readonly dataType: string;
+    readonly identifier: string | null;
+    readonly description: string | null;
+    /** In the content's own spatial reference system; null when not given. */
+    readonly bounds: {
+        minX: number;
+        minY: number;
+        maxX: number;
+        maxY: number;
+    } | null;
+    readonly srsId: number | null;
+}
+/** A row of `gpkg_spatial_ref_sys`. */
+interface GeoPackageSpatialRefSys {
+    readonly srsId: number;
+    readonly name: string;
+    readonly organization: string;
+    readonly organizationCoordsysId: number;
+    /** WKT, or `'undefined'`. */
+    readonly definition: string;
+}
+/**
+ * An OGC GeoPackage, read-only: a SQLite file read through
+ * {@link SqliteDatabase}, so a remote one is read a page at a time with HTTP
+ * Range requests and nothing beyond the platform is needed.
+ *
+ * android-geopackage's and ios-geopackage's `GeoPackage` read the same tables
+ * through the platform's own SQLite.
+ */
+declare class GeoPackage {
+    /** The database underneath, for tables this class does not cover. */
+    readonly database: SqliteDatabase;
+    private readonly contentRows;
+    private readonly srs;
+    private constructor();
+    /**
+     * Opens the GeoPackage at `location` -- a URL, absolute or relative to the
+     * page -- or read through `source`.
+     *
+     * @throws when the file is not SQLite, or has no `gpkg_contents` table
+     */
+    static open(location: string | PMTilesByteSource, options?: SqliteOpenOptions): Promise<GeoPackage>;
+    /** What the GeoPackage holds, one entry per table. */
+    contents(): readonly GeoPackageContent[];
+    /** The spatial reference system `srsId` names, or undefined. */
+    spatialRefSys(srsId: number): GeoPackageSpatialRefSys | undefined;
+    /**
+     * The tile tables: every content with a tile matrix set, raster or vector.
+     * The kind of tile is told from the tiles themselves, not `data_type`,
+     * which the vector tile extensions spell in more than one way.
+     */
+    tileTables(): readonly GeoPackageContent[];
+    /**
+     * The tile pyramid in `tableName`, or the first tile table when it is
+     * omitted.
+     *
+     * @throws when there is no such table, or its tiles are not in a
+     *   projection the map can show as they are (Web Mercator only, for now)
+     */
+    tilePyramid(tableName?: string, signal?: AbortSignal): Promise<GeoPackageTilePyramid>;
+}
+
 declare abstract class AbstractZoomAltitudeConverter {
     protected readonly zoom0Altitude: number;
     static readonly DEFAULT_ZOOM0_ALTITUDE = 171319879;
@@ -6752,5 +6999,5 @@ declare function segmentIntersectsRegion({ start, end, region, geodesic, }: {
 
 declare function splitByMeridian(points: GeoPoint[], geodesic: boolean): GeoPoint[][];
 
-export { AbstractCircleOverlayRenderer, AbstractGroundImageOverlayRenderer, AbstractMarkerController, AbstractMarkerIcon, AbstractMarkerOverlayRenderer, AbstractMarkerRenderingStrategy, AbstractPolygonOverlayRenderer, AbstractPolylineOverlayRenderer, AbstractViewportStrategy, AbstractZoomAltitudeConverter, BLANK_MAP_STYLE, BLANK_MAP_STYLE_URL, BaseMapViewController, BytesSource, CANONICAL_ORDER, CIRCLE_TILE_LAYER_ID, CircleController, CircleManager, CircleOverlay, CircleTileSet, CircleTiler, CircleTilingOptions, CollectorMarkerOverlayRenderer, ColorDefaultIcon, DEFAULT_CIRCLE_SEGMENTS, DEFAULT_RASTER_LAYER_USER_AGENT, DefaultMarkerEventController, DefaultMarkerIcon, Direction6, Direction6Delta, Directory, DriverConformanceViolation, Earth, EmptyMapServiceRegistry, FlatJson, GROUND_IMAGE_DEFAULT_TILE_SIZE, GeoGridIndex, GeoPoint, GroundImageController, GroundImageManager, GroundImageOverlay, GroundScaleZoomAltitudeConverter, HexGeocellImpl, HttpRangeSource, IconImageCache, ImageDefaultIcon, ImageIcon, InitState, LocalTileServer, MAP_CAPABILITIES, MARKER_HIT_RADIUS_MOUSE_PX, MARKER_HIT_RADIUS_TOUCH_PX, MARKER_HIT_SEARCH_RADIUS_PX, MARKER_RENDER_BATCH_SIZE, MAX_TILE_PIXEL_RATIO, MapCameraPosition, MapCapabilityStatus, MapCoordinateSystem, MapDiagnostics, MapDriverConformance, MapOverlayRegistry, MapPaddings, MapProjection, MapProvider, MapProviderType, MapServiceRegistrations, MapUISettings, MapUISettingsDiagnostics, MapViewBase, MapViewHolderBase, MapViewState, MapViewStyleHost, MarkerAnimation, MarkerDrawOrderView, MarkerGrid, MarkerIconSize, MarkerManager, MarkerOverlay, MarkerRenderingSupportKey, MarkerTileRenderer, MarkerTilingOptions, MutableMapServiceRegistry, Mutex, NoCameraRestriction, OVERLAY_KINDS, OVERLAY_STACK_ORDER, OverlayCollector, OverlayGeoJson, OverlayHitResolver, PMTILES_HEADER_LENGTH, PMTilesArchive, PMTilesChangedError, PMTilesCompression, PMTilesTileType, PMTilesV2, POLYGON_TILE_LAYER_ID, POLYLINE_TILE_LAYER_ID, Planar, PolygonController, PolygonManager, PolygonOverlay, PolygonTileSet, PolygonTiler, PolygonTilingOptions, PolylineController, PolylineManager, PolylineOverlay, PolylineTileSet, PolylineTiler, PolylineTilingOptions, ProjectedUnit, RasterHeaderRuleSet, RasterLayerController, RasterLayerManager, RasterLayerOverlay, RasterLayerSource, RasterTilePreferenceKey, ScreenProjectionRequirement, Settings, Spherical, StrategyMarkerController, StyleMutationStore, TRANSPARENT_TILE_PNG, TileActivity, TileRenderFailedError, TileScheme, TileServerRegistry, V2Directory, VectorStyleAsDesign, VectorStyleMutationSupportKey, VectorStyleSupportKey, WEB_MERCATOR_MAX_EXTENT_METERS, WEB_MERCATOR_MAX_LATITUDE, WGS84, WGS84Geodesic, WebMercator, WebMercatorZoomAltitudeConverter, applyGlMapUISettings, applyStyleMutations, bearingFromNativeHeading, bearingFromNativeRotation, bounceInterpolation, bridgeHolesIntoSingleRing, bridgeHolesIntoSingleRingWrapAware, buildPolygonRings, buildPolylineSegments, buildUnwrappedPolygonRings, buildUnwrappedPolylinePath, buildVisibleRegion, calculateMetersPerPixel, cameraFromPaddedCenter, cameraWithPaddedCenter, capabilityOfGesture, circleMutations, circleTileExtent, circleTileRasterLayerState, circleToRing, closeRing, closestPointOnSegment, combineHash, compareOverlayStackKeys, computeArea$1 as computeArea, computeDistanceBetween$1 as computeDistanceBetween, computeFitBoundsCameraPosition, computeHeading$1 as computeHeading, computeLength$1 as computeLength, computeOffset$1 as computeOffset, computeOffsetOrigin$1 as computeOffsetOrigin, computeSignedArea$1 as computeSignedArea, computeDistanceBetween as computeWGS84DistanceBetween, createCircleEntity, createCircleState, createCollectorMarkerRenderingSupport, createDefaultIcon, createFingerPrint, createGeoPoint, createGeoRectBounds, createGroundImageEntity, createGroundImageState, createHexCell, createHexCoord, createIdentifiedHexCell, createMapCameraPosition, createMapServiceKey, createMarkerEntity, createMarkerFingerPrint, createMarkerState, createOffset, createOppositeMeridianPoint, createOverlayHit, createPolygonEntity, createPolygonState, createPolylineEntity, createPolylineState, createRandomId, createRasterLayerEntity, createRasterLayerState, createRectangleState, createSegmentBounds, createSubject, createTileWorkerHandler, decodePolyline, decompress, densifyAndNormalize, densifyPolygonRing, describeStyleMutations, encodePolyline, expandBounds, fingerPrintEquals, fromGeoPoint, fromLatLng, fromLatLong, fromLngLat, fromLongLat, generateIdFromHashes, getNeighbors, hashBool, hashDefaultMarkerIcon, hashGeoPoint, hashNullable, hashNum, hashObj, hashStr, hexCellToIdPrefix, hexCoordToString, ingestMarkers, interpolate$1 as interpolate, interpolateAtMeridianGeodesic, interpolateAtMeridianLinear, interpolate as interpolateWGS84, isEmptyCameraRestriction, isFullySupported, isKnownUnsupported, isNativeDescribableStyle, isNativeMapExtensionCapable, isRasterTileType, isSlottedOverlayController, isUsable, longHashCode, mapCapabilityFromId, mapViewStateInternal, markerDrawOrder, markerHitShape, markerIconExtentPx, markerIconHashCode, markerSearchBounds, normalizeLngDegrees, notifyOverlaysAdded, overlayStackBand, overlayStackBeforeId, overlayStackZ, paddedCameraCenter, paddedCameraTarget, parsePMTilesHeader, parseStyleMutations, parseTilePixelRatio, pickMarkerHit, pickMarkerIndex, pmtilesByteSourceOf, pmtilesTileTypeName, polygonMutations, polygonTileRasterLayerState, polylineMutations, polylineTileRasterLayerState, preferMarkerHit, resolveAttributionRules, resolveCameraRestriction, resolveHoles, resolveMapUISettings, resolveRasterAttributions, reverseStyleMutation, segmentIntersectsRegion, splitByMeridian, splitRingByMeridian, styleMutationLayerId, styleMutationProperty, styleMutationTarget, subscribeOverlaysAdded, tilePixelRatio, tilePixelRatioSuffix, toDegrees, toInt, toNativeHeading, toNativeRotation, toRadians, unionHoleRings, unionHoles, unionHolesInPlace, vectorStyleKey, viewportSizeOf, withRasterHeaderTransform, wrapClickedPoint };
-export type { AddParams, AnyMarkerRenderingSupport, AttributionRule, BitmapIcon, CameraOptions, CameraPaddingsParams, CameraPaddingsViewport, CameraRestriction, ChangeParams, ChangeParamsInterface, CircleAddParams, CircleCapable, CircleChangeParams, CircleEntity, CircleEvent, CircleFingerPrint, CircleManagerInterface, CircleOptions, CircleOverlayRenderer, CircleState, CircleStateCopyParams, CreateMarkerStateParams, DefaultMarkerIconOptions, FitBoundsCameraResult, GeoPointInterface, GeoRectBounds, GlGestureHandler, GlGestureHandlers, GlMarkerDragMap, GlTouchZoomRotateHandler, GroundImageAddParams, GroundImageCapable, GroundImageChangeParams, GroundImageEntity, GroundImageEvent, GroundImageFingerPrint, GroundImageManagerInterface, GroundImageOverlayRenderer, GroundImageState, GroundImageStateCopyParams, GroundOverlayOptions, HexCell, HexCoord, HexGeocell, HexGeocell as HexGeocellInterface, IdentifiedHexCell, ImageDefaultIconOptions, ImageIconOptions, ImageSource, InfoBubbleEntry, MapCameraPositionCopyParams, MapCameraPositionInterface, MapCapability, MapConfig, MapDesignTypeInterface, MapDiagnosticLevel, MapDiagnosticsSink, MapGesture, MapOverlayInterface, MapPaddingsInterface, MapServiceKey, MapServiceRegistration, MapServiceRegistry, MapStyleHost, MapStyleInstallation, MapViewBaseProps, MapViewControllerInterface, MapViewHolder, MapViewStateInterface, MapViewStateInternal, MapViewStateOptions, MapViewStyle, MarkerAnimationOverlayEntry, MarkerAnimationOverlayHost, MarkerCapable, MarkerEntity, MarkerEventController, MarkerEventHost, MarkerFingerPrint, MarkerHit, MarkerHitRect, MarkerIcon, MarkerIngestionResult, MarkerLabelHorizontalPosition, MarkerLabelPosition, MarkerLabelVerticalPosition, MarkerManagerStats, MarkerOptions, MarkerOverlayRenderer, MarkerRenderingStrategy, MarkerRenderingSupport, MarkerState, MarkerStateCopyParams, NativeDescribableStyle, NativeMapExtensionCapable, NativeMapExtensionDescriptor, NativeMapExtensionEvent, NativeMapExtensionEventHandler, NativeStyleDescriptor, Offset, OnCameraMoveHandler, OnCircleAddedHandler, OnCircleEventHandler, OnGroundImageAddedHandler, OnGroundImageEventHandler, OnMapEventHandler, OnMapInitializedHandler, OnMapLoadedHandler, OnMarkerEventHandler, OnPolygonAddedHandler, OnPolygonEventHandler, OnPolylineAddedHandler, OnPolylineEventHandler, OnRasterLayerAddedHandler, OnRasterLayerEventHandler, OnRectangleAddedHandler, OnRectangleEventHandler, OverlayController, OverlayControllerLike, OverlayHit, OverlayKind, OverlayRendererInterface, OverlayStackKey, PMTilesByteSource, PMTilesHeader, PolygonAddParams, PolygonCapable, PolygonChangeParams, PolygonEntity, PolygonEvent, PolygonFingerPrint, PolygonManagerInterface, PolygonOptions, PolygonOverlayRenderer, PolygonRings, PolygonState, PolygonStateCopyParams, PolylineAddParams, PolylineCapable, PolylineChangeParams, PolylineEntity, PolylineEvent, PolylineFingerPrint, PolylineHitResult, PolylineManagerInterface, PolylineOptions, PolylineOverlayRenderer, PolylineState, PolylineStateCopyParams, PreparedLabel, PreparedMarker, Projection, RasterAttributionRule, RasterHeaderRule, RasterHeaderSupport, RasterLayerAddParams, RasterLayerCapable, RasterLayerChangeParams, RasterLayerEntity, RasterLayerEvent, RasterLayerFingerPrint, RasterLayerManagerInterface, RasterLayerMounting, RasterLayerOverlayRenderer, RasterLayerState, RasterLayerStateCopyParams, RasterRequestParameters, RasterTilePreference, RasterTransformRequest, RectangleEvent, RectangleState, RectangleStateCopyParams, RectangleStateParams, SWCircle, SWPolygon, SWPolyline, ScreenOffsetResult, Serializable, SlottedOverlayController, StyleMutation, StylePatchableMap, TileOutcome, TileProvider, TileRenderRequest, TileRenderResponse, TileRequest, VectorStyleMutationSupport, VectorStyleSupport, ViewportSize, VisibleRegion };
+export { AbstractCircleOverlayRenderer, AbstractGroundImageOverlayRenderer, AbstractMarkerController, AbstractMarkerIcon, AbstractMarkerOverlayRenderer, AbstractMarkerRenderingStrategy, AbstractPolygonOverlayRenderer, AbstractPolylineOverlayRenderer, AbstractViewportStrategy, AbstractZoomAltitudeConverter, BLANK_MAP_STYLE, BLANK_MAP_STYLE_URL, BaseMapViewController, BytesSource, CANONICAL_ORDER, CIRCLE_TILE_LAYER_ID, CircleController, CircleManager, CircleOverlay, CircleTileSet, CircleTiler, CircleTilingOptions, CollectorMarkerOverlayRenderer, ColorDefaultIcon, DEFAULT_CIRCLE_SEGMENTS, DEFAULT_RASTER_LAYER_USER_AGENT, DefaultMarkerEventController, DefaultMarkerIcon, Direction6, Direction6Delta, Directory, DriverConformanceViolation, Earth, EmptyMapServiceRegistry, FlatJson, GROUND_IMAGE_DEFAULT_TILE_SIZE, GeoGridIndex, GeoPackage, GeoPackageTilePyramid, GeoPoint, GroundImageController, GroundImageManager, GroundImageOverlay, GroundScaleZoomAltitudeConverter, HexGeocellImpl, HttpRangeSource, IconImageCache, ImageDefaultIcon, ImageIcon, InitState, LocalTileServer, MAP_CAPABILITIES, MARKER_HIT_RADIUS_MOUSE_PX, MARKER_HIT_RADIUS_TOUCH_PX, MARKER_HIT_SEARCH_RADIUS_PX, MARKER_RENDER_BATCH_SIZE, MAX_TILE_PIXEL_RATIO, MapCameraPosition, MapCapabilityStatus, MapCoordinateSystem, MapDiagnostics, MapDriverConformance, MapOverlayRegistry, MapPaddings, MapProjection, MapProvider, MapProviderType, MapServiceRegistrations, MapUISettings, MapUISettingsDiagnostics, MapViewBase, MapViewHolderBase, MapViewState, MapViewStyleHost, MarkerAnimation, MarkerDrawOrderView, MarkerGrid, MarkerIconSize, MarkerManager, MarkerOverlay, MarkerRenderingSupportKey, MarkerTileRenderer, MarkerTilingOptions, MutableMapServiceRegistry, Mutex, NoCameraRestriction, OVERLAY_KINDS, OVERLAY_STACK_ORDER, OverlayCollector, OverlayGeoJson, OverlayHitResolver, PMTILES_HEADER_LENGTH, PMTilesArchive, PMTilesChangedError, PMTilesCompression, PMTilesTileType, PMTilesV2, POLYGON_TILE_LAYER_ID, POLYLINE_TILE_LAYER_ID, Planar, PolygonController, PolygonManager, PolygonOverlay, PolygonTileSet, PolygonTiler, PolygonTilingOptions, PolylineController, PolylineManager, PolylineOverlay, PolylineTileSet, PolylineTiler, PolylineTilingOptions, ProjectedUnit, RasterHeaderRuleSet, RasterLayerController, RasterLayerManager, RasterLayerOverlay, RasterLayerSource, RasterTilePreferenceKey, ScreenProjectionRequirement, Settings, Spherical, SqliteDatabase, StrategyMarkerController, StyleMutationStore, TRANSPARENT_TILE_PNG, TileActivity, TileRenderFailedError, TileScheme, TileServerRegistry, V2Directory, VectorStyleAsDesign, VectorStyleMutationSupportKey, VectorStyleSupportKey, WEB_MERCATOR_MAX_EXTENT_METERS, WEB_MERCATOR_MAX_LATITUDE, WGS84, WGS84Geodesic, WebMercator, WebMercatorZoomAltitudeConverter, applyGlMapUISettings, applyStyleMutations, bearingFromNativeHeading, bearingFromNativeRotation, bounceInterpolation, bridgeHolesIntoSingleRing, bridgeHolesIntoSingleRingWrapAware, buildPolygonRings, buildPolylineSegments, buildUnwrappedPolygonRings, buildUnwrappedPolylinePath, buildVisibleRegion, calculateMetersPerPixel, cameraFromPaddedCenter, cameraWithPaddedCenter, capabilityOfGesture, circleMutations, circleTileExtent, circleTileRasterLayerState, circleToRing, closeRing, closestPointOnSegment, combineHash, compareOverlayStackKeys, computeArea$1 as computeArea, computeDistanceBetween$1 as computeDistanceBetween, computeFitBoundsCameraPosition, computeHeading$1 as computeHeading, computeLength$1 as computeLength, computeOffset$1 as computeOffset, computeOffsetOrigin$1 as computeOffsetOrigin, computeSignedArea$1 as computeSignedArea, computeDistanceBetween as computeWGS84DistanceBetween, createCircleEntity, createCircleState, createCollectorMarkerRenderingSupport, createDefaultIcon, createFingerPrint, createGeoPoint, createGeoRectBounds, createGroundImageEntity, createGroundImageState, createHexCell, createHexCoord, createIdentifiedHexCell, createMapCameraPosition, createMapServiceKey, createMarkerEntity, createMarkerFingerPrint, createMarkerState, createOffset, createOppositeMeridianPoint, createOverlayHit, createPolygonEntity, createPolygonState, createPolylineEntity, createPolylineState, createRandomId, createRasterLayerEntity, createRasterLayerState, createRectangleState, createSegmentBounds, createSubject, createTileWorkerHandler, decodePolyline, decompress, densifyAndNormalize, densifyPolygonRing, describeStyleMutations, encodePolyline, expandBounds, fingerPrintEquals, fromGeoPoint, fromLatLng, fromLatLong, fromLngLat, fromLongLat, generateIdFromHashes, getNeighbors, hashBool, hashDefaultMarkerIcon, hashGeoPoint, hashNullable, hashNum, hashObj, hashStr, hexCellToIdPrefix, hexCoordToString, ingestMarkers, interpolate$1 as interpolate, interpolateAtMeridianGeodesic, interpolateAtMeridianLinear, interpolate as interpolateWGS84, isEmptyCameraRestriction, isFullySupported, isKnownUnsupported, isNativeDescribableStyle, isNativeMapExtensionCapable, isRasterTileType, isSlottedOverlayController, isUsable, isWebMercator, longHashCode, mapCapabilityFromId, mapViewStateInternal, markerDrawOrder, markerHitShape, markerIconExtentPx, markerIconHashCode, markerSearchBounds, normalizeLngDegrees, notifyOverlaysAdded, overlayStackBand, overlayStackBeforeId, overlayStackZ, paddedCameraCenter, paddedCameraTarget, parsePMTilesHeader, parseStyleMutations, parseTilePixelRatio, pickMarkerHit, pickMarkerIndex, pmtilesByteSourceOf, pmtilesTileTypeName, polygonMutations, polygonTileRasterLayerState, polylineMutations, polylineTileRasterLayerState, preferMarkerHit, resolveAttributionRules, resolveCameraRestriction, resolveHoles, resolveMapUISettings, resolveRasterAttributions, reverseStyleMutation, segmentIntersectsRegion, splitByMeridian, splitRingByMeridian, styleMutationLayerId, styleMutationProperty, styleMutationTarget, subscribeOverlaysAdded, tilePixelRatio, tilePixelRatioSuffix, toDegrees, toInt, toNativeHeading, toNativeRotation, toRadians, unionHoleRings, unionHoles, unionHolesInPlace, vectorStyleKey, viewportSizeOf, withRasterHeaderTransform, wrapClickedPoint };
+export type { AddParams, AnyMarkerRenderingSupport, AttributionRule, BitmapIcon, CameraOptions, CameraPaddingsParams, CameraPaddingsViewport, CameraRestriction, ChangeParams, ChangeParamsInterface, CircleAddParams, CircleCapable, CircleChangeParams, CircleEntity, CircleEvent, CircleFingerPrint, CircleManagerInterface, CircleOptions, CircleOverlayRenderer, CircleState, CircleStateCopyParams, CreateMarkerStateParams, DefaultMarkerIconOptions, FitBoundsCameraResult, GeoPackageContent, GeoPackageSpatialRefSys, GeoPackageTileFormat, GeoPackageTileMatrix, GeoPointInterface, GeoRectBounds, GlGestureHandler, GlGestureHandlers, GlMarkerDragMap, GlTouchZoomRotateHandler, GroundImageAddParams, GroundImageCapable, GroundImageChangeParams, GroundImageEntity, GroundImageEvent, GroundImageFingerPrint, GroundImageManagerInterface, GroundImageOverlayRenderer, GroundImageState, GroundImageStateCopyParams, GroundOverlayOptions, HexCell, HexCoord, HexGeocell, HexGeocell as HexGeocellInterface, IdentifiedHexCell, ImageDefaultIconOptions, ImageIconOptions, ImageSource, InfoBubbleEntry, MapCameraPositionCopyParams, MapCameraPositionInterface, MapCapability, MapConfig, MapDesignTypeInterface, MapDiagnosticLevel, MapDiagnosticsSink, MapGesture, MapOverlayInterface, MapPaddingsInterface, MapServiceKey, MapServiceRegistration, MapServiceRegistry, MapStyleHost, MapStyleInstallation, MapViewBaseProps, MapViewControllerInterface, MapViewHolder, MapViewStateInterface, MapViewStateInternal, MapViewStateOptions, MapViewStyle, MarkerAnimationOverlayEntry, MarkerAnimationOverlayHost, MarkerCapable, MarkerEntity, MarkerEventController, MarkerEventHost, MarkerFingerPrint, MarkerHit, MarkerHitRect, MarkerIcon, MarkerIngestionResult, MarkerLabelHorizontalPosition, MarkerLabelPosition, MarkerLabelVerticalPosition, MarkerManagerStats, MarkerOptions, MarkerOverlayRenderer, MarkerRenderingStrategy, MarkerRenderingSupport, MarkerState, MarkerStateCopyParams, NativeDescribableStyle, NativeMapExtensionCapable, NativeMapExtensionDescriptor, NativeMapExtensionEvent, NativeMapExtensionEventHandler, NativeStyleDescriptor, Offset, OnCameraMoveHandler, OnCircleAddedHandler, OnCircleEventHandler, OnGroundImageAddedHandler, OnGroundImageEventHandler, OnMapEventHandler, OnMapInitializedHandler, OnMapLoadedHandler, OnMarkerEventHandler, OnPolygonAddedHandler, OnPolygonEventHandler, OnPolylineAddedHandler, OnPolylineEventHandler, OnRasterLayerAddedHandler, OnRasterLayerEventHandler, OnRectangleAddedHandler, OnRectangleEventHandler, OverlayController, OverlayControllerLike, OverlayHit, OverlayKind, OverlayRendererInterface, OverlayStackKey, PMTilesByteSource, PMTilesHeader, PolygonAddParams, PolygonCapable, PolygonChangeParams, PolygonEntity, PolygonEvent, PolygonFingerPrint, PolygonManagerInterface, PolygonOptions, PolygonOverlayRenderer, PolygonRings, PolygonState, PolygonStateCopyParams, PolylineAddParams, PolylineCapable, PolylineChangeParams, PolylineEntity, PolylineEvent, PolylineFingerPrint, PolylineHitResult, PolylineManagerInterface, PolylineOptions, PolylineOverlayRenderer, PolylineState, PolylineStateCopyParams, PreparedLabel, PreparedMarker, Projection, RasterAttributionRule, RasterHeaderRule, RasterHeaderSupport, RasterLayerAddParams, RasterLayerCapable, RasterLayerChangeParams, RasterLayerEntity, RasterLayerEvent, RasterLayerFingerPrint, RasterLayerManagerInterface, RasterLayerMounting, RasterLayerOverlayRenderer, RasterLayerState, RasterLayerStateCopyParams, RasterRequestParameters, RasterTilePreference, RasterTransformRequest, RectangleEvent, RectangleState, RectangleStateCopyParams, RectangleStateParams, SWCircle, SWPolygon, SWPolyline, ScreenOffsetResult, Serializable, SlottedOverlayController, SqliteColumn, SqliteFileHeader, SqliteIndexColumn, SqliteIndexInfo, SqliteOpenOptions, SqliteRow, SqliteTableInfo, SqliteTextEncoding, SqliteValue, StyleMutation, StylePatchableMap, TileOutcome, TileProvider, TileRenderRequest, TileRenderResponse, TileRequest, VectorStyleMutationSupport, VectorStyleSupport, ViewportSize, VisibleRegion };
