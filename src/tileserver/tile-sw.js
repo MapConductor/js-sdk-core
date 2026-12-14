@@ -1303,6 +1303,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
     const msg = event.data;
     if (!msg || !msg.type) return;
+    applyConfig(msg.config);
     const runCircleOperation = (operation) => {
         event.waitUntil(enqueueCircleOperation(msg.routeId, operation).then(
             ok => event.ports?.[0]?.postMessage({ ok }),
@@ -1661,8 +1662,92 @@ function emptyTileResponse() {
     return pngResponse(EMPTY_TILE);
 }
 
-/** Could not draw it now. The library will ask again; nothing is cached. */
-function failedTileResponse() {
+/**
+ * How long a tile drawn by the page may take, unless the page says otherwise
+ * for its route (`LocalTileServer.configure` / `register`).
+ */
+const DEFAULT_TILE_TIMEOUT_MS = 5000;
+
+/**
+ * Whether a tile this worker draws itself (markers, shapes) that could not be
+ * drawn is answered with a picture of a cross rather than a 503
+ * (`LocalTileServer.configure({ showFailedTiles })`). The page hands it over
+ * with its messages, so a worker that was stopped and started again picks it
+ * up from the page's next word. For a tile the page draws, the page says with
+ * each one (`deadline`), since only the page knows whether the route serves
+ * pictures or data another reader decodes -- a cross handed to a vector tile
+ * reader is not a failure it can see, but an empty tile it keeps.
+ */
+let showFailedTiles = false;
+
+function applyConfig(config) {
+    if (config && typeof config.showFailedTiles === 'boolean') showFailedTiles = config.showFailedTiles;
+}
+
+/** The cross, encoded once per size in device pixels. */
+const failedTileImages = new Map();
+
+/**
+ * A transparent tile with a red cross from corner to corner: a tile that
+ * failed, told apart at a glance from one that is empty.
+ */
+function failedTileImage(tileSize, pixelRatio) {
+    const px = Math.max(1, Math.round(tileSize * pixelRatio));
+    let image = failedTileImages.get(px);
+    if (!image) {
+        image = (async () => {
+            const canvas = new OffscreenCanvas(px, px);
+            const ctx = canvas.getContext('2d');
+            if (!ctx) throw new Error('no 2d context');
+            const width = Math.max(1, 2 * pixelRatio);
+            const inset = width;
+            ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
+            ctx.lineWidth = width;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(inset, inset);
+            ctx.lineTo(px - inset, px - inset);
+            ctx.moveTo(px - inset, inset);
+            ctx.lineTo(inset, px - inset);
+            ctx.stroke();
+            const blob = await canvas.convertToBlob({ type: 'image/png' });
+            return blob.arrayBuffer();
+        })();
+        image.catch(() => failedTileImages.delete(px));
+        failedTileImages.set(px, image);
+    }
+    return image;
+}
+
+/**
+ * Could not draw it now. The library will ask again; nothing is cached.
+ *
+ * Given `tile`, the answer is a picture of a cross instead -- for finding out
+ * why a part of the map is blank, when `showFailedTiles` is on. A map keeps a
+ * picture, so that tile is not asked for again until the map lets go of it;
+ * that is why it is not the default. Callers leave `tile` out for a request
+ * the map has already given up on, for one that will be asked again anyway (a
+ * route being replaced), and for a route that serves data rather than
+ * pictures.
+ */
+function failedTileResponse(tile) {
+    if (tile && canRenderOffscreen()) {
+        return failedTileImage(tile.tileSize, tile.pixelRatio ?? 1).then(
+            (bytes) => new Response(bytes.slice(0), {
+                status: 200,
+                headers: {
+                    'Content-Type': 'image/png',
+                    'Cache-Control': 'no-store',
+                    'X-MC-Tile-Outcome': 'failed',
+                },
+            }),
+            () => plainFailedTileResponse(),
+        );
+    }
+    return plainFailedTileResponse();
+}
+
+function plainFailedTileResponse() {
     return new Response('tile render failed', {
         status: 503,
         headers: {
@@ -1706,7 +1791,7 @@ function routeMissingResponse() {
     });
 }
 
-function postMessageRender(client, pathname, signal) {
+function postMessageRender(client, pathname, signal, tile) {
     return new Promise((resolve) => {
         // The map gave up on this tile before it was asked for: the answer
         // would be thrown away unread.
@@ -1719,13 +1804,20 @@ function postMessageRender(client, pathname, signal) {
         // Answered as failed, so the map asks for the tile again; the page is
         // told to stop, or it goes on drawing an answer nobody reads -- the
         // same tile twice, ahead of the ones still waiting.
-        const timeout = setTimeout(() => {
+        //
+        // The page may give its route longer (or less): it says so first
+        // thing, with a `deadline`, and the wait starts again from there.
+        let waited = DEFAULT_TILE_TIMEOUT_MS;
+        let timeout = setTimeout(onTimeout, waited);
+        // Crossed out only when the page says so for this tile.
+        let crossOut = false;
+        function onTimeout() {
             signal?.removeEventListener('abort', onAbort);
             channel.port1.onmessage = null;
             channel.port1.postMessage({ type: 'abort' });
-            console.warn('[tile-sw] main thread did not answer in 5s for', pathname);
-            resolve(failedTileResponse());
-        }, 5000);
+            console.warn('[tile-sw] main thread did not answer in ' + waited + ' ms for', pathname);
+            resolve(failedTileResponse(crossOut ? tile : undefined));
+        }
         // The map zoomed or panned past this tile. Tell the page, so the
         // provider stops drawing it ahead of the tiles still on screen, and
         // stop waiting: whatever is answered now is not read.
@@ -1744,13 +1836,30 @@ function postMessageRender(client, pathname, signal) {
         signal?.addEventListener('abort', onAbort, { once: true });
 
         channel.port1.onmessage = (e) => {
+            applyConfig(e.data?.config);
+            if (e.data?.type === 'deadline') {
+                crossOut = e.data.showFailed === true;
+                clearTimeout(timeout);
+                const ms = e.data.timeoutMs;
+                // Infinity waits for the page however long it takes; a
+                // setTimeout given Infinity would fire at once instead.
+                if (typeof ms === 'number' && Number.isFinite(ms)) {
+                    waited = Math.max(0, ms);
+                    timeout = setTimeout(onTimeout, waited);
+                } else if (ms === Infinity) {
+                    timeout = undefined;
+                } else {
+                    timeout = setTimeout(onTimeout, waited);
+                }
+                return;
+            }
             clearTimeout(timeout);
             signal?.removeEventListener('abort', onAbort);
             const { result, outcome } = e.data;
             if (result) {
                 resolve(pngResponse(result));
             } else if (outcome === 'failed') {
-                resolve(failedTileResponse());
+                resolve(failedTileResponse(crossOut ? tile : undefined));
             } else {
                 // 'empty', 'notFound', and pages older than this protocol,
                 // where no bytes only ever meant nothing to draw.
@@ -1762,12 +1871,13 @@ function postMessageRender(client, pathname, signal) {
     });
 }
 
-async function mainThreadRender(pathname, clientId, signal) {
+async function mainThreadRender(pathname, clientId, signal, tile) {
     const client = await findWindowClient(clientId);
     // No page to draw it: nobody has said this tile is empty, so do not claim
-    // it is. The next request will find a client.
+    // it is. The next request will find a client. Without a page, nobody
+    // says whether the route serves pictures, so no cross.
     if (!client) return failedTileResponse();
-    return postMessageRender(client, pathname, signal);
+    return postMessageRender(client, pathname, signal, tile);
 }
 
 /*
@@ -1833,7 +1943,8 @@ self.addEventListener('fetch', (event) => {
                 : renderShapeTile(shapeProvider, x, y, z, tileSize, pixelRatio))
                 .then(async (outcome) => {
                     if (outcome.kind === 'empty') return emptyTileResponse();
-                    if (outcome.kind === 'failed') return failedTileResponse();
+                    // Stale is asked again: the map gave up, or the shapes changed under it.
+                    if (outcome.kind === 'failed') return failedTileResponse(showFailedTiles && !isStale() ? parsed : undefined);
                     const bytes = await outcome.blob.arrayBuffer();
                     // The route may have been replaced or changed while this tile was drawn.
                     if (swShapeProviders.get(routeId) === shapeProvider && shapeProvider.generation === generation) {
@@ -1843,7 +1954,7 @@ self.addEventListener('fetch', (event) => {
                 })
                 .catch((err) => {
                     console.warn('[tile-sw] shape tile failed:', err);
-                    return failedTileResponse();
+                    return failedTileResponse(showFailedTiles && !isStale() ? parsed : undefined);
                 })
                 .finally(() => endShapeRender(routeId)),
         );
@@ -1869,17 +1980,17 @@ self.addEventListener('fetch', (event) => {
             renderOffscreen(swProvider, x, y, z, tileSize, pixelRatio)
                 .then(async (outcome) => {
                     if (outcome.kind === 'empty') return emptyTileResponse();
-                    if (outcome.kind === 'failed') return failedTileResponse();
+                    if (outcome.kind === 'failed') return failedTileResponse(showFailedTiles ? parsed : undefined);
                     const bytes = await outcome.blob.arrayBuffer();
                     cacheTile(url.pathname, bytes);
                     return pngResponse(bytes);
                 })
                 .catch((err) => {
                     console.warn('[tile-sw] offscreen failed, falling back to postMessage:', err);
-                    return mainThreadRender(url.pathname, event.clientId, event.request.signal);
+                    return mainThreadRender(url.pathname, event.clientId, event.request.signal, parsed);
                 }),
         );
     } else {
-        event.respondWith(mainThreadRender(url.pathname, event.clientId, event.request.signal));
+        event.respondWith(mainThreadRender(url.pathname, event.clientId, event.request.signal, parsed));
     }
 });
