@@ -825,9 +825,49 @@ interface SWCircle {
     readonly stroke: string;
     readonly strokeWidth: number;
 }
+/** How the local tile server treats the tiles it is asked for. */
+interface LocalTileServerOptions {
+    /**
+     * How long a tile drawn on the page may take before the service worker
+     * gives up on it, in milliseconds; `Infinity` waits however long it takes.
+     * A route may set its own ({@link TileRouteOptions.timeoutMs}). 5000 when
+     * never set.
+     */
+    timeoutMs?: number;
+    /**
+     * Answer a tile that could not be drawn -- it took too long, or the
+     * provider failed -- with a transparent tile crossed in red, instead of a
+     * failure the map asks again for. For telling such a tile apart from an
+     * empty one while developing: the map keeps the picture, so that tile is
+     * not asked for again until the map drops it (it is panned or zoomed
+     * away). Only for routes whose tiles are pictures
+     * ({@link TileRouteOptions.content}). Off when never set.
+     */
+    showFailedTiles?: boolean;
+}
+/** How the local tile server treats one route's tiles. */
+interface TileRouteOptions {
+    /**
+     * How long one of this route's tiles may take, in milliseconds, over the
+     * server's {@link LocalTileServerOptions.timeoutMs}; `Infinity` waits
+     * however long it takes.
+     */
+    timeoutMs?: number;
+    /**
+     * What the tiles are: `'image'`, pictures a map shows, or `'data'`, bytes
+     * another reader decodes, such as vector tiles. A data tile that failed
+     * is never crossed out ({@link LocalTileServerOptions.showFailedTiles}):
+     * its reader would take the picture for a tile with nothing in it.
+     * `'image'` when never set.
+     */
+    content?: 'image' | 'data';
+}
 declare class LocalTileServer {
     readonly baseUrl: string;
     private readonly providers;
+    private readonly routeOptions;
+    private timeoutMs;
+    private showFailedTiles;
     private static instance;
     private static swRegistered;
     private workerRenderer;
@@ -843,7 +883,26 @@ declare class LocalTileServer {
     attachRenderer(worker: Worker): void;
     /** Detach the renderer worker and fall back to main-thread rendering. */
     detachRenderer(): void;
-    register(routeId: string, provider: TileProvider): void;
+    /**
+     * Changes how tiles are treated, from the next tile asked for. Settings
+     * left out are kept.
+     *
+     * @throws RangeError when `timeoutMs` is not a positive number or Infinity
+     */
+    configure(options: LocalTileServerOptions): void;
+    /**
+     * Serves `provider`'s tiles at `routeId`.
+     *
+     * @throws RangeError when `options.timeoutMs` is not a positive number or Infinity
+     */
+    register(routeId: string, provider: TileProvider, options?: TileRouteOptions): void;
+    /** How long the service worker waits for one of `routeId`'s tiles. */
+    private timeoutFor;
+    /**
+     * What the service worker is told with every message: a worker the
+     * browser stopped and started again has forgotten it.
+     */
+    private swConfig;
     unregister(routeId: string): void;
     /**
      * Send provider data to the SW and await acknowledgment before returning.
@@ -5734,6 +5793,15 @@ declare abstract class RasterLayerController<ActualLayer extends object> impleme
     clickListener: OnRasterLayerEventHandler | null;
     private semaphore;
     private upsertedIds;
+    /**
+     * Layers that are declared but have nothing on the map: the renderer gave
+     * no handle for them, as most do for a hidden layer. They are kept here,
+     * not in the manager, so that showing one again goes back through
+     * `onAdd`. Dropped from both, the change that shows it found nothing to
+     * update and was ignored; left in the manager, its fingerprint still said
+     * "visible" and the same change compared equal.
+     */
+    private readonly offMap;
     constructor({ rasterLayerManager, renderer, clickListener, }: {
         rasterLayerManager: RasterLayerManagerInterface<ActualLayer>;
         renderer: RasterLayerOverlayRenderer<ActualLayer>;
@@ -5756,6 +5824,11 @@ declare abstract class RasterLayerController<ActualLayer extends object> impleme
      */
     private syncHeaders;
     composition(data: RasterLayerState[]): Promise<void>;
+    /**
+     * Whether `state` is one of this controller's layers, shown or hidden. The
+     * map views send a layer's changes only when this says yes, so a hidden
+     * layer has to count, or nothing could show it again.
+     */
     has(state: RasterLayerState): boolean;
     setOnClickListener(listener: OnRasterLayerEventHandler | null): void;
     add(data: RasterLayerState[]): Promise<void>;
@@ -5778,6 +5851,12 @@ declare abstract class RasterLayerController<ActualLayer extends object> impleme
      * 削除を、ここで初めて流せる）。
      */
     resync(): Promise<void>;
+    /**
+     * Records what the renderer made of `state`: a handle goes in the
+     * manager; none means nothing of it is on the map (the renderer has taken
+     * down any previous handle), so it waits in {@link offMap}.
+     */
+    private settle;
     find(_position: GeoPoint): RasterLayerEntity<ActualLayer> | null;
     onCameraChanged(mapCameraPosition: MapCameraPosition): Promise<void>;
     destroy(): void;
@@ -7246,4 +7325,4 @@ declare function segmentIntersectsRegion({ start, end, region, geodesic, }: {
 declare function splitByMeridian(points: GeoPoint[], geodesic: boolean): GeoPoint[][];
 
 export { AbstractCircleOverlayRenderer, AbstractGroundImageOverlayRenderer, AbstractMarkerController, AbstractMarkerIcon, AbstractMarkerOverlayRenderer, AbstractMarkerRenderingStrategy, AbstractPolygonOverlayRenderer, AbstractPolylineOverlayRenderer, AbstractViewportStrategy, AbstractZoomAltitudeConverter, BLANK_MAP_STYLE, BLANK_MAP_STYLE_URL, BaseMapViewController, BytesSource, CANONICAL_ORDER, CIRCLE_TILE_LAYER_ID, CircleController, CircleManager, CircleOverlay, CircleTileSet, CircleTiler, CircleTilingOptions, CollectorMarkerOverlayRenderer, ColorDefaultIcon, DEFAULT_CIRCLE_SEGMENTS, DEFAULT_RASTER_LAYER_USER_AGENT, DefaultMarkerEventController, DefaultMarkerIcon, Direction6, Direction6Delta, Directory, DriverConformanceViolation, Earth, EmptyMapServiceRegistry, FlatJson, GEOPACKAGE_TILE_EXTENT, GROUND_IMAGE_DEFAULT_TILE_SIZE, GeoGridIndex, GeoPackage, GeoPackageFeatureTable, GeoPackageRTree, GeoPackageTilePyramid, GeoPackageVectorTiles, GeoPoint, GroundImageController, GroundImageManager, GroundImageOverlay, GroundScaleZoomAltitudeConverter, HexGeocellImpl, HttpRangeSource, IconImageCache, ImageDefaultIcon, ImageIcon, InitState, LocalTileServer, MAP_CAPABILITIES, MARKER_HIT_RADIUS_MOUSE_PX, MARKER_HIT_RADIUS_TOUCH_PX, MARKER_HIT_SEARCH_RADIUS_PX, MARKER_RENDER_BATCH_SIZE, MAX_TILE_PIXEL_RATIO, MapCameraPosition, MapCapabilityStatus, MapCoordinateSystem, MapDiagnostics, MapDriverConformance, MapOverlayRegistry, MapPaddings, MapProjection, MapProvider, MapProviderType, MapServiceRegistrations, MapUISettings, MapUISettingsDiagnostics, MapViewBase, MapViewHolderBase, MapViewState, MapViewStyleHost, MarkerAnimation, MarkerDrawOrderView, MarkerGrid, MarkerIconSize, MarkerManager, MarkerOverlay, MarkerRenderingSupportKey, MarkerTileRenderer, MarkerTilingOptions, MutableMapServiceRegistry, Mutex, NoCameraRestriction, OVERLAY_KINDS, OVERLAY_STACK_ORDER, OverlayCollector, OverlayGeoJson, OverlayHitResolver, PMTILES_HEADER_LENGTH, PMTilesArchive, PMTilesChangedError, PMTilesCompression, PMTilesTileType, PMTilesV2, POLYGON_TILE_LAYER_ID, POLYLINE_TILE_LAYER_ID, Planar, PolygonController, PolygonManager, PolygonOverlay, PolygonTileSet, PolygonTiler, PolygonTilingOptions, PolylineController, PolylineManager, PolylineOverlay, PolylineTileSet, PolylineTiler, PolylineTilingOptions, ProjectedUnit, RasterHeaderRuleSet, RasterLayerController, RasterLayerManager, RasterLayerOverlay, RasterLayerSource, RasterTilePreferenceKey, ScreenProjectionRequirement, Settings, Spherical, SqliteDatabase, StrategyMarkerController, StyleMutationStore, TRANSPARENT_TILE_PNG, TileActivity, TileRenderFailedError, TileScheme, TileServerRegistry, V2Directory, VectorStyleAsDesign, VectorStyleMutationSupportKey, VectorStyleSupportKey, WEB_MERCATOR_MAX_EXTENT_METERS, WEB_MERCATOR_MAX_LATITUDE, WGS84, WGS84Geodesic, WebMercator, WebMercatorZoomAltitudeConverter, applyGlMapUISettings, applyStyleMutations, bearingFromNativeHeading, bearingFromNativeRotation, bounceInterpolation, bridgeHolesIntoSingleRing, bridgeHolesIntoSingleRingWrapAware, buildPolygonRings, buildPolylineSegments, buildUnwrappedPolygonRings, buildUnwrappedPolylinePath, buildVisibleRegion, calculateMetersPerPixel, cameraFromPaddedCenter, cameraWithPaddedCenter, capabilityOfGesture, circleMutations, circleTileExtent, circleTileRasterLayerState, circleToRing, closeRing, closestPointOnSegment, combineHash, compareOverlayStackKeys, computeArea$1 as computeArea, computeDistanceBetween$1 as computeDistanceBetween, computeFitBoundsCameraPosition, computeHeading$1 as computeHeading, computeLength$1 as computeLength, computeOffset$1 as computeOffset, computeOffsetOrigin$1 as computeOffsetOrigin, computeSignedArea$1 as computeSignedArea, computeDistanceBetween as computeWGS84DistanceBetween, createCircleEntity, createCircleState, createCollectorMarkerRenderingSupport, createDefaultIcon, createFingerPrint, createGeoPoint, createGeoRectBounds, createGroundImageEntity, createGroundImageState, createHexCell, createHexCoord, createIdentifiedHexCell, createMapCameraPosition, createMapServiceKey, createMarkerEntity, createMarkerFingerPrint, createMarkerState, createOffset, createOppositeMeridianPoint, createOverlayHit, createPolygonEntity, createPolygonState, createPolylineEntity, createPolylineState, createRandomId, createRasterLayerEntity, createRasterLayerState, createRectangleState, createSegmentBounds, createSubject, createTileWorkerHandler, decodeGeoPackageGeometry, decodePolyline, decompress, densifyAndNormalize, densifyPolygonRing, describeStyleMutations, encodePolyline, expandBounds, fingerPrintEquals, fromGeoPoint, fromLatLng, fromLatLong, fromLngLat, fromLongLat, generateIdFromHashes, getNeighbors, hashBool, hashDefaultMarkerIcon, hashGeoPoint, hashNullable, hashNum, hashObj, hashStr, hexCellToIdPrefix, hexCoordToString, ingestMarkers, interpolate$1 as interpolate, interpolateAtMeridianGeodesic, interpolateAtMeridianLinear, interpolate as interpolateWGS84, isEmptyCameraRestriction, isFullySupported, isKnownUnsupported, isNativeDescribableStyle, isNativeMapExtensionCapable, isRasterTileType, isSlottedOverlayController, isUsable, isWebMercator, longHashCode, mapCapabilityFromId, mapViewStateInternal, markerDrawOrder, markerHitShape, markerIconExtentPx, markerIconHashCode, markerSearchBounds, normalizeLngDegrees, notifyOverlaysAdded, overlayStackBand, overlayStackBeforeId, overlayStackZ, paddedCameraCenter, paddedCameraTarget, parsePMTilesHeader, parseStyleMutations, parseTilePixelRatio, pickMarkerHit, pickMarkerIndex, pmtilesByteSourceOf, pmtilesTileTypeName, polygonMutations, polygonTileRasterLayerState, polylineMutations, polylineTileRasterLayerState, preferMarkerHit, resolveAttributionRules, resolveCameraRestriction, resolveHoles, resolveMapUISettings, resolveRasterAttributions, reverseStyleMutation, segmentIntersectsRegion, splitByMeridian, splitRingByMeridian, styleMutationLayerId, styleMutationProperty, styleMutationTarget, subscribeOverlaysAdded, tilePixelRatio, tilePixelRatioSuffix, toDegrees, toInt, toNativeHeading, toNativeRotation, toRadians, unionHoleRings, unionHoles, unionHolesInPlace, vectorStyleKey, viewportSizeOf, withRasterHeaderTransform, wrapClickedPoint };
-export type { AddParams, AnyMarkerRenderingSupport, AttributionRule, BitmapIcon, CameraOptions, CameraPaddingsParams, CameraPaddingsViewport, CameraRestriction, ChangeParams, ChangeParamsInterface, CircleAddParams, CircleCapable, CircleChangeParams, CircleEntity, CircleEvent, CircleFingerPrint, CircleManagerInterface, CircleOptions, CircleOverlayRenderer, CircleState, CircleStateCopyParams, CreateMarkerStateParams, DecodedGeoPackageGeometry, DefaultMarkerIconOptions, FitBoundsCameraResult, GeoPackageContent, GeoPackageEnvelope, GeoPackageFeature, GeoPackageGeometry, GeoPackageGeometryColumn, GeoPackageLonLatBounds, GeoPackagePosition, GeoPackagePropertyValue, GeoPackageSkippedTable, GeoPackageSpatialRefSys, GeoPackageTileFormat, GeoPackageTileMatrix, GeoPackageVectorTilesOptions, GeoPointInterface, GeoRectBounds, GlGestureHandler, GlGestureHandlers, GlMarkerDragMap, GlTouchZoomRotateHandler, GroundImageAddParams, GroundImageCapable, GroundImageChangeParams, GroundImageEntity, GroundImageEvent, GroundImageFingerPrint, GroundImageManagerInterface, GroundImageOverlayRenderer, GroundImageState, GroundImageStateCopyParams, GroundOverlayOptions, HexCell, HexCoord, HexGeocell, HexGeocell as HexGeocellInterface, IdentifiedHexCell, ImageDefaultIconOptions, ImageIconOptions, ImageSource, InfoBubbleEntry, MapCameraPositionCopyParams, MapCameraPositionInterface, MapCapability, MapConfig, MapDesignTypeInterface, MapDiagnosticLevel, MapDiagnosticsSink, MapGesture, MapOverlayInterface, MapPaddingsInterface, MapServiceKey, MapServiceRegistration, MapServiceRegistry, MapStyleHost, MapStyleInstallation, MapViewBaseProps, MapViewControllerInterface, MapViewHolder, MapViewStateInterface, MapViewStateInternal, MapViewStateOptions, MapViewStyle, MarkerAnimationOverlayEntry, MarkerAnimationOverlayHost, MarkerCapable, MarkerEntity, MarkerEventController, MarkerEventHost, MarkerFingerPrint, MarkerHit, MarkerHitRect, MarkerIcon, MarkerIngestionResult, MarkerLabelHorizontalPosition, MarkerLabelPosition, MarkerLabelVerticalPosition, MarkerManagerStats, MarkerOptions, MarkerOverlayRenderer, MarkerRenderingStrategy, MarkerRenderingSupport, MarkerState, MarkerStateCopyParams, NativeDescribableStyle, NativeMapExtensionCapable, NativeMapExtensionDescriptor, NativeMapExtensionEvent, NativeMapExtensionEventHandler, NativeStyleDescriptor, Offset, OnCameraMoveHandler, OnCircleAddedHandler, OnCircleEventHandler, OnGroundImageAddedHandler, OnGroundImageEventHandler, OnMapEventHandler, OnMapInitializedHandler, OnMapLoadedHandler, OnMarkerEventHandler, OnPolygonAddedHandler, OnPolygonEventHandler, OnPolylineAddedHandler, OnPolylineEventHandler, OnRasterLayerAddedHandler, OnRasterLayerEventHandler, OnRectangleAddedHandler, OnRectangleEventHandler, OverlayController, OverlayControllerLike, OverlayHit, OverlayKind, OverlayRendererInterface, OverlayStackKey, PMTilesByteSource, PMTilesHeader, PolygonAddParams, PolygonCapable, PolygonChangeParams, PolygonEntity, PolygonEvent, PolygonFingerPrint, PolygonManagerInterface, PolygonOptions, PolygonOverlayRenderer, PolygonRings, PolygonState, PolygonStateCopyParams, PolylineAddParams, PolylineCapable, PolylineChangeParams, PolylineEntity, PolylineEvent, PolylineFingerPrint, PolylineHitResult, PolylineManagerInterface, PolylineOptions, PolylineOverlayRenderer, PolylineState, PolylineStateCopyParams, PreparedLabel, PreparedMarker, Projection, RasterAttributionRule, RasterHeaderRule, RasterHeaderSupport, RasterLayerAddParams, RasterLayerCapable, RasterLayerChangeParams, RasterLayerEntity, RasterLayerEvent, RasterLayerFingerPrint, RasterLayerManagerInterface, RasterLayerMounting, RasterLayerOverlayRenderer, RasterLayerState, RasterLayerStateCopyParams, RasterRequestParameters, RasterTilePreference, RasterTransformRequest, RectangleEvent, RectangleState, RectangleStateCopyParams, RectangleStateParams, SWCircle, SWPolygon, SWPolyline, ScreenOffsetResult, Serializable, SlottedOverlayController, SqliteColumn, SqliteFileHeader, SqliteIndexColumn, SqliteIndexInfo, SqliteOpenOptions, SqliteRow, SqliteTableInfo, SqliteTextEncoding, SqliteValue, StyleMutation, StylePatchableMap, TileOutcome, TileProvider, TileRenderRequest, TileRenderResponse, TileRequest, VectorStyleMutationSupport, VectorStyleSupport, ViewportSize, VisibleRegion };
+export type { AddParams, AnyMarkerRenderingSupport, AttributionRule, BitmapIcon, CameraOptions, CameraPaddingsParams, CameraPaddingsViewport, CameraRestriction, ChangeParams, ChangeParamsInterface, CircleAddParams, CircleCapable, CircleChangeParams, CircleEntity, CircleEvent, CircleFingerPrint, CircleManagerInterface, CircleOptions, CircleOverlayRenderer, CircleState, CircleStateCopyParams, CreateMarkerStateParams, DecodedGeoPackageGeometry, DefaultMarkerIconOptions, FitBoundsCameraResult, GeoPackageContent, GeoPackageEnvelope, GeoPackageFeature, GeoPackageGeometry, GeoPackageGeometryColumn, GeoPackageLonLatBounds, GeoPackagePosition, GeoPackagePropertyValue, GeoPackageSkippedTable, GeoPackageSpatialRefSys, GeoPackageTileFormat, GeoPackageTileMatrix, GeoPackageVectorTilesOptions, GeoPointInterface, GeoRectBounds, GlGestureHandler, GlGestureHandlers, GlMarkerDragMap, GlTouchZoomRotateHandler, GroundImageAddParams, GroundImageCapable, GroundImageChangeParams, GroundImageEntity, GroundImageEvent, GroundImageFingerPrint, GroundImageManagerInterface, GroundImageOverlayRenderer, GroundImageState, GroundImageStateCopyParams, GroundOverlayOptions, HexCell, HexCoord, HexGeocell, HexGeocell as HexGeocellInterface, IdentifiedHexCell, ImageDefaultIconOptions, ImageIconOptions, ImageSource, InfoBubbleEntry, LocalTileServerOptions, MapCameraPositionCopyParams, MapCameraPositionInterface, MapCapability, MapConfig, MapDesignTypeInterface, MapDiagnosticLevel, MapDiagnosticsSink, MapGesture, MapOverlayInterface, MapPaddingsInterface, MapServiceKey, MapServiceRegistration, MapServiceRegistry, MapStyleHost, MapStyleInstallation, MapViewBaseProps, MapViewControllerInterface, MapViewHolder, MapViewStateInterface, MapViewStateInternal, MapViewStateOptions, MapViewStyle, MarkerAnimationOverlayEntry, MarkerAnimationOverlayHost, MarkerCapable, MarkerEntity, MarkerEventController, MarkerEventHost, MarkerFingerPrint, MarkerHit, MarkerHitRect, MarkerIcon, MarkerIngestionResult, MarkerLabelHorizontalPosition, MarkerLabelPosition, MarkerLabelVerticalPosition, MarkerManagerStats, MarkerOptions, MarkerOverlayRenderer, MarkerRenderingStrategy, MarkerRenderingSupport, MarkerState, MarkerStateCopyParams, NativeDescribableStyle, NativeMapExtensionCapable, NativeMapExtensionDescriptor, NativeMapExtensionEvent, NativeMapExtensionEventHandler, NativeStyleDescriptor, Offset, OnCameraMoveHandler, OnCircleAddedHandler, OnCircleEventHandler, OnGroundImageAddedHandler, OnGroundImageEventHandler, OnMapEventHandler, OnMapInitializedHandler, OnMapLoadedHandler, OnMarkerEventHandler, OnPolygonAddedHandler, OnPolygonEventHandler, OnPolylineAddedHandler, OnPolylineEventHandler, OnRasterLayerAddedHandler, OnRasterLayerEventHandler, OnRectangleAddedHandler, OnRectangleEventHandler, OverlayController, OverlayControllerLike, OverlayHit, OverlayKind, OverlayRendererInterface, OverlayStackKey, PMTilesByteSource, PMTilesHeader, PolygonAddParams, PolygonCapable, PolygonChangeParams, PolygonEntity, PolygonEvent, PolygonFingerPrint, PolygonManagerInterface, PolygonOptions, PolygonOverlayRenderer, PolygonRings, PolygonState, PolygonStateCopyParams, PolylineAddParams, PolylineCapable, PolylineChangeParams, PolylineEntity, PolylineEvent, PolylineFingerPrint, PolylineHitResult, PolylineManagerInterface, PolylineOptions, PolylineOverlayRenderer, PolylineState, PolylineStateCopyParams, PreparedLabel, PreparedMarker, Projection, RasterAttributionRule, RasterHeaderRule, RasterHeaderSupport, RasterLayerAddParams, RasterLayerCapable, RasterLayerChangeParams, RasterLayerEntity, RasterLayerEvent, RasterLayerFingerPrint, RasterLayerManagerInterface, RasterLayerMounting, RasterLayerOverlayRenderer, RasterLayerState, RasterLayerStateCopyParams, RasterRequestParameters, RasterTilePreference, RasterTransformRequest, RectangleEvent, RectangleState, RectangleStateCopyParams, RectangleStateParams, SWCircle, SWPolygon, SWPolyline, ScreenOffsetResult, Serializable, SlottedOverlayController, SqliteColumn, SqliteFileHeader, SqliteIndexColumn, SqliteIndexInfo, SqliteOpenOptions, SqliteRow, SqliteTableInfo, SqliteTextEncoding, SqliteValue, StyleMutation, StylePatchableMap, TileOutcome, TileProvider, TileRenderRequest, TileRenderResponse, TileRequest, TileRouteOptions, VectorStyleMutationSupport, VectorStyleSupport, ViewportSize, VisibleRegion };
