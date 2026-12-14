@@ -11,6 +11,11 @@ export interface SqliteFileHeader {
     readonly textEncoding: SqliteTextEncoding;
     /** The file was last written in WAL mode; changes not yet checkpointed are not in it. */
     readonly wal: boolean;
+    /**
+     * Goes up whenever the file is written outside WAL mode: a cheap way to
+     * tell one version of a file from the next, for cache keys.
+     */
+    readonly changeCounter: number;
 }
 
 const MAGIC = 'SQLite format 3\u0000';
@@ -35,7 +40,14 @@ export function parseSqliteHeader(bytes: Uint8Array): SqliteFileHeader {
     // The page count is valid only when written by a SQLite that also
     // updated the "version valid for" number to match the change counter.
     const pageCount = view.getUint32(24) === view.getUint32(92) && view.getUint32(28) > 0 ? view.getUint32(28) : null;
-    return { pageSize, usableSize: pageSize - reserved, pageCount, textEncoding, wal: readVersion === 2 };
+    return {
+        pageSize,
+        usableSize: pageSize - reserved,
+        pageCount,
+        textEncoding,
+        wal: readVersion === 2,
+        changeCounter: view.getUint32(24),
+    };
 }
 
 /**
