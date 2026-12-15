@@ -97,6 +97,19 @@ export interface MapViewStateInternal {
   setMapDesignTypeChangeListener(
     listener: ((design: MapDesignTypeInterface<unknown>) => void) | null,
   ): void;
+
+  /**
+   * `cameraPosition`・`mapDesignType`・`uiSettings` のどれかが変わるたびに `listener` を呼ぶ。
+   * 戻り値で購読をやめる。何人でも購読できる。
+   *
+   * state を持つコンポーネントを再描画するための口（React の `useSyncExternalStore`）。
+   * iOS の `ObservableObject` の `objectWillChange`、android の `mutableStateOf` が
+   * 暗黙にやっていることに当たる。
+   */
+  subscribe(listener: () => void): () => void;
+
+  /** 変化のたびに増える数。{@link subscribe} と組で、再描画の要否を判定する。 */
+  getRevision(): number;
 }
 
 /**
@@ -122,17 +135,6 @@ export interface MapViewStateOptions {
   cameraPosition?: MapCameraPosition;
   /** 初期のジェスチャ設定。 */
   uiSettings?: Partial<MapUISettings>;
-  /**
-   * {@link MapViewState.moveCameraTo} で、コントローラへ委譲したあとに要求された
-   * カメラを {@link MapViewState.cameraPosition} へ反映するか。
-   *
-   * **web は既定が `true`。** android / iOS は `false`（地図が返してきた実際の値だけを
-   * 入れる）だが、web のエンジンはカメラ移動イベントが非同期で、しかも React には
-   * Compose の再コンポーズや SwiftUI の `@Published` に当たる push が無い。
-   * 要求直後に `cameraPosition` を読むと古い値が返るため、要求値をそのまま保持する。
-   * 全 web プロバイダが移行前からこの形だった。
-   */
-  optimisticCameraUpdate?: boolean;
 }
 
 /**
@@ -156,7 +158,6 @@ export abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInte
   /** @see MapViewStateInterface.serviceRegistry */
   readonly serviceRegistry: MutableMapServiceRegistry = new MutableMapServiceRegistry();
 
-  private readonly optimisticCameraUpdate: boolean;
   private _cameraPosition: MapCameraPosition;
   private _cameraPositionChangeListener: ((camera: MapCameraPosition) => void) | null = null;
 
@@ -173,12 +174,13 @@ export abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInte
   private _uiSettings: MapUISettings = { ...MapUISettings.Default };
   private _uiSettingsChangeListener: ((settings: MapUISettings) => void) | null = null;
   private _mapDesignTypeChangeListener: ((design: MapDesignTypeInterface<unknown>) => void) | null = null;
+  private readonly _observers = new Set<() => void>();
+  private _revision = 0;
 
   constructor(options: MapViewStateOptions = {}) {
     this.id = options.id ?? createRandomId();
     this._cameraPosition = options.cameraPosition ?? MapCameraPositionNS.Default;
     this._uiSettings = resolveMapUISettings(options.uiSettings);
-    this.optimisticCameraUpdate = options.optimisticCameraUpdate ?? true;
   }
 
   get cameraPosition(): MapCameraPosition {
@@ -192,6 +194,7 @@ export abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInte
   set uiSettings(value: MapUISettings) {
     this._uiSettings = resolveMapUISettings(value);
     this._uiSettingsChangeListener?.(this._uiSettings);
+    this.notifyObservers();
   }
 
   setUISettingsChangeListener(listener: ((settings: MapUISettings) => void) | null): void {
@@ -212,6 +215,23 @@ export abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInte
    */
   protected notifyMapDesignTypeChanged(): void {
     this._mapDesignTypeChangeListener?.(this.mapDesignType);
+    this.notifyObservers();
+  }
+
+  subscribe(listener: () => void): () => void {
+    this._observers.add(listener);
+    return () => {
+      this._observers.delete(listener);
+    };
+  }
+
+  getRevision(): number {
+    return this._revision;
+  }
+
+  private notifyObservers(): void {
+    this._revision += 1;
+    for (const observer of [...this._observers]) observer();
   }
 
   moveCameraTo(cameraPosition: MapCameraPosition, durationMillis?: number): void;
@@ -227,20 +247,15 @@ export abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInte
     const controller = this.attachedMapController;
     if (!controller) {
       // まだ地図が無い。接続時に attachController がこの位置へ移動する。
-      this._cameraPosition = next;
+      // 地図が報告するカメラはまだ無いので、これがそのまま「現在のカメラ」。
+      this.setCameraPositionInternal(next);
       return;
     }
 
-    // 楽観的な書き込みは、コントローラへ渡す「前」にする。即時移動（jumpTo など）は
-    // 移動完了のイベントを同期的に発火し、エンジンから読み直した本当のカメラ
-    // （visibleRegion・fov 付き）をここへ書き込む。後に書くと、それを要求した
-    // カメラ（GeoPoint 版なら移動前の visibleRegion を抱えたままのコピー）で
-    // 上書きしてしまい、position は移動先なのに visibleRegion は移動前のまま残った。
-    if (this.optimisticCameraUpdate) {
-      this._cameraPosition = next;
-      this._cameraPositionChangeListener?.(next);
-    }
-
+    // `cameraPosition` は地図が報告した値だけを持つ（android / iOS と同じ）。要求した
+    // カメラはエンジンへ渡すだけで、ここには書かない。移動が始まればエンジンの
+    // カメライベントがビューから `updateCameraPosition()` で届き、購読している
+    // コンポーネントが再描画される。
     if (!durationMillis || durationMillis === 0) {
       void controller.moveCamera(next);
     } else {
@@ -285,6 +300,7 @@ export abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInte
   protected setCameraPositionInternal(camera: MapCameraPosition): void {
     this._cameraPosition = camera;
     this._cameraPositionChangeListener?.(camera);
+    this.notifyObservers();
   }
 
   setController(controller: MapViewControllerInterface | null): void {

@@ -1,8 +1,9 @@
 // An immediate move whose engine reports the new camera synchronously (MapLibre's
 // jumpTo fires moveend inside the call) must leave that reported camera in the
-// state. The optimistic write used to come after the controller call and
-// overwrote it with the requested camera — for a GeoPoint move, a copy that
-// still carried the previous visibleRegion.
+// state. An optimistic write of the requested camera once came after the
+// controller call and overwrote it -- for a GeoPoint move, with a copy that
+// still carried the previous visibleRegion. The state no longer writes the
+// requested camera at all (StateChangeNotification.test.mjs).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

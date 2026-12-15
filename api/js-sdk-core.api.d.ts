@@ -840,7 +840,8 @@ interface LocalTileServerOptions {
      * failure the map asks again for. For telling such a tile apart from an
      * empty one while developing: the map keeps the picture, so that tile is
      * not asked for again until the map drops it (it is panned or zoomed
-     * away). Off when never set.
+     * away). Only for routes whose tiles are pictures
+     * ({@link TileRouteOptions.content}). Off when never set.
      */
     showFailedTiles?: boolean;
 }
@@ -852,6 +853,14 @@ interface TileRouteOptions {
      * however long it takes.
      */
     timeoutMs?: number;
+    /**
+     * What the tiles are: `'image'`, pictures a map shows, or `'data'`, bytes
+     * another reader decodes, such as vector tiles. A data tile that failed
+     * is never crossed out ({@link LocalTileServerOptions.showFailedTiles}):
+     * its reader would take the picture for a tile with nothing in it.
+     * `'image'` when never set.
+     */
+    content?: 'image' | 'data';
 }
 declare class LocalTileServer {
     readonly baseUrl: string;
@@ -1701,6 +1710,17 @@ interface MapViewStateInternal {
      * {@link MapViewState.notifyMapDesignTypeChanged} を呼ぶ。
      */
     setMapDesignTypeChangeListener(listener: ((design: MapDesignTypeInterface<unknown>) => void) | null): void;
+    /**
+     * `cameraPosition`・`mapDesignType`・`uiSettings` のどれかが変わるたびに `listener` を呼ぶ。
+     * 戻り値で購読をやめる。何人でも購読できる。
+     *
+     * state を持つコンポーネントを再描画するための口（React の `useSyncExternalStore`）。
+     * iOS の `ObservableObject` の `objectWillChange`、android の `mutableStateOf` が
+     * 暗黙にやっていることに当たる。
+     */
+    subscribe(listener: () => void): () => void;
+    /** 変化のたびに増える数。{@link subscribe} と組で、再描画の要否を判定する。 */
+    getRevision(): number;
 }
 /**
  * 公開 state から内部配線（{@link MapViewStateInternal}）を取り出す。
@@ -1720,17 +1740,6 @@ interface MapViewStateOptions {
     cameraPosition?: MapCameraPosition;
     /** 初期のジェスチャ設定。 */
     uiSettings?: Partial<MapUISettings>;
-    /**
-     * {@link MapViewState.moveCameraTo} で、コントローラへ委譲したあとに要求された
-     * カメラを {@link MapViewState.cameraPosition} へ反映するか。
-     *
-     * **web は既定が `true`。** android / iOS は `false`（地図が返してきた実際の値だけを
-     * 入れる）だが、web のエンジンはカメラ移動イベントが非同期で、しかも React には
-     * Compose の再コンポーズや SwiftUI の `@Published` に当たる push が無い。
-     * 要求直後に `cameraPosition` を読むと古い値が返るため、要求値をそのまま保持する。
-     * 全 web プロバイダが移行前からこの形だった。
-     */
-    optimisticCameraUpdate?: boolean;
 }
 /**
  * 全プロバイダ共通の state 実装。
@@ -1746,7 +1755,6 @@ declare abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInt
     abstract mapDesignType: ActualMapDesignType;
     /** @see MapViewStateInterface.serviceRegistry */
     readonly serviceRegistry: MutableMapServiceRegistry;
-    private readonly optimisticCameraUpdate;
     private _cameraPosition;
     private _cameraPositionChangeListener;
     /**
@@ -1759,6 +1767,8 @@ declare abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInt
     private _uiSettings;
     private _uiSettingsChangeListener;
     private _mapDesignTypeChangeListener;
+    private readonly _observers;
+    private _revision;
     constructor(options?: MapViewStateOptions);
     get cameraPosition(): MapCameraPosition;
     get uiSettings(): MapUISettings;
@@ -1772,6 +1782,9 @@ declare abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInt
      * 基底クラスでは代入を横取りできない。setter の最後で呼ぶこと。
      */
     protected notifyMapDesignTypeChanged(): void;
+    subscribe(listener: () => void): () => void;
+    getRevision(): number;
+    private notifyObservers;
     moveCameraTo(cameraPosition: MapCameraPosition, durationMillis?: number): void;
     moveCameraTo(position: GeoPoint, durationMillis?: number): void;
     fitBounds(bounds: GeoRectBounds, padding?: number): void;
