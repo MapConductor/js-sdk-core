@@ -29,6 +29,15 @@ function fingerPrintsEqual(
     );
 }
 
+/** A layer with nothing on the map, and what it was when last drawn (or not). */
+interface OffMap {
+    readonly state: RasterLayerState;
+    /** Taken then: the state is mutable, so comparing with it would always match. */
+    readonly fingerPrint: ReturnType<RasterLayerState["fingerPrint"]>;
+}
+
+const offMapOf = (state: RasterLayerState): OffMap => ({ state, fingerPrint: state.fingerPrint() });
+
 export abstract class RasterLayerController<ActualLayer extends object>
     implements SlottedOverlayController, OverlayController<RasterLayerState, RasterLayerEntity<ActualLayer>, RasterLayerEvent>
 {
@@ -38,6 +47,15 @@ export abstract class RasterLayerController<ActualLayer extends object>
     public clickListener: OnRasterLayerEventHandler | null;
     private semaphore = new Mutex();
     private upsertedIds = new Set<string>();
+    /**
+     * Layers that are declared but have nothing on the map: the renderer gave
+     * no handle for them, as most do for a hidden layer. They are kept here,
+     * not in the manager, so that showing one again goes back through
+     * `onAdd`. Dropped from both, the change that shows it found nothing to
+     * update and was ignored; left in the manager, its fingerprint still said
+     * "visible" and the same change compared equal.
+     */
+    private readonly offMap = new Map<string, OffMap>();
 
     constructor({
         rasterLayerManager,
@@ -89,8 +107,13 @@ export abstract class RasterLayerController<ActualLayer extends object>
         await this.add(data);
     }
 
+    /**
+     * Whether `state` is one of this controller's layers, shown or hidden. The
+     * map views send a layer's changes only when this says yes, so a hidden
+     * layer has to count, or nothing could show it again.
+     */
     has(state: RasterLayerState): boolean {
-        return this.rasterLayerManager.hasEntity(state.id);
+        return this.rasterLayerManager.hasEntity(state.id) || this.offMap.has(state.id);
     }
 
     setOnClickListener(listener: OnRasterLayerEventHandler | null): void {
@@ -103,15 +126,26 @@ export abstract class RasterLayerController<ActualLayer extends object>
         const nowOnMap: RasterLayerState[] = [];
         await this.semaphore.withLock(async () => {
             const previous = new Set(
-                this.rasterLayerManager.allEntities()
-                    .map((e) => e.state.id)
-                    .filter((id) => !this.upsertedIds.has(id)),
+                [
+                    ...this.rasterLayerManager.allEntities().map((e) => e.state.id),
+                    ...this.offMap.keys(),
+                ].filter((id) => !this.upsertedIds.has(id)),
             );
             const added: RasterLayerAddParams[] = [];
             const updated: RasterLayerChangeParams<ActualLayer>[] = [];
             const removed: RasterLayerEntity<ActualLayer>[] = [];
 
             for (const state of data) {
+                if (previous.has(state.id) && this.offMap.has(state.id)) {
+                    previous.delete(state.id);
+                    if (fingerPrintsEqual(state.fingerPrint(), this.offMap.get(state.id)!.fingerPrint)) {
+                        this.offMap.set(state.id, offMapOf(state));
+                        continue;
+                    }
+                    this.offMap.delete(state.id);
+                    added.push({ state });
+                    continue;
+                }
                 if (previous.has(state.id)) {
                     const prevEntity = this.rasterLayerManager.getEntity(state.id);
                     if (!prevEntity) continue;
@@ -137,6 +171,7 @@ export abstract class RasterLayerController<ActualLayer extends object>
             }
 
             for (const remainId of previous) {
+                this.offMap.delete(remainId);
                 const e = this.rasterLayerManager.removeEntity(remainId);
                 if (e) removed.push(e);
             }
@@ -151,19 +186,15 @@ export abstract class RasterLayerController<ActualLayer extends object>
                             createRasterLayerEntity({ layer, state: added[i].state }),
                         );
                         nowOnMap.push(added[i].state);
+                    } else {
+                        this.offMap.set(added[i].state.id, offMapOf(added[i].state));
                     }
                 });
             }
 
             if (updated.length > 0) {
                 const layers = await this.renderer.onChange(updated);
-                layers.forEach((layer, i) => {
-                    if (layer != null) {
-                        this.rasterLayerManager.registerEntity(
-                            createRasterLayerEntity({ layer, state: updated[i].current.state }),
-                        );
-                    }
-                });
+                layers.forEach((layer, i) => this.settle(updated[i].current.state, layer));
             }
 
             await this.renderer.onPostProcess();
@@ -176,40 +207,15 @@ export abstract class RasterLayerController<ActualLayer extends object>
         this.syncHeaders([state]);
         await this.semaphore.withLock(async () => {
             const prevEntity = this.rasterLayerManager.getEntity(state.id);
-            if (!prevEntity) return;
-
-            const currentFinger = state.fingerPrint();
-            const prevFinger = prevEntity.fingerPrint;
-            if (fingerPrintsEqual(currentFinger, prevFinger)) return;
-
-            const params: RasterLayerChangeParams<ActualLayer> = {
-                current: createRasterLayerEntity({ layer: prevEntity.layer, state }),
-                prev: prevEntity,
-            };
-            const layers = await this.renderer.onChange([params]);
-            if (layers[0] != null) {
-                this.rasterLayerManager.registerEntity(
-                    createRasterLayerEntity({ layer: layers[0], state }),
-                );
-            }
-            await this.renderer.onPostProcess();
-        });
-    }
-
-    async upsert(state: RasterLayerState): Promise<void> {
-        this.syncHeaders([state]);
-        let added = false;
-        await this.semaphore.withLock(async () => {
-            this.upsertedIds.add(state.id);
-            const prevEntity = this.rasterLayerManager.getEntity(state.id);
-            if (prevEntity == null) {
-                const layers = await this.renderer.onAdd([{ state }]);
-                if (layers[0] != null) {
-                    this.rasterLayerManager.registerEntity(
-                        createRasterLayerEntity({ layer: layers[0], state }),
-                    );
-                    added = true;
+            if (!prevEntity) {
+                const offMap = this.offMap.get(state.id);
+                if (!offMap) return;
+                if (fingerPrintsEqual(state.fingerPrint(), offMap.fingerPrint)) {
+                    this.offMap.set(state.id, offMapOf(state));
+                    return;
                 }
+                const layers = await this.renderer.onAdd([{ state }]);
+                this.settle(state, layers[0] ?? null);
                 await this.renderer.onPostProcess();
                 return;
             }
@@ -223,11 +229,41 @@ export abstract class RasterLayerController<ActualLayer extends object>
                 prev: prevEntity,
             };
             const layers = await this.renderer.onChange([params]);
-            if (layers[0] != null) {
-                this.rasterLayerManager.registerEntity(
-                    createRasterLayerEntity({ layer: layers[0], state }),
-                );
+            this.settle(state, layers[0] ?? null);
+            await this.renderer.onPostProcess();
+        });
+    }
+
+    async upsert(state: RasterLayerState): Promise<void> {
+        this.syncHeaders([state]);
+        let added = false;
+        await this.semaphore.withLock(async () => {
+            this.upsertedIds.add(state.id);
+            const prevEntity = this.rasterLayerManager.getEntity(state.id);
+            if (prevEntity == null) {
+                const offMap = this.offMap.get(state.id);
+                if (offMap && fingerPrintsEqual(state.fingerPrint(), offMap.fingerPrint)) {
+                    this.offMap.set(state.id, offMapOf(state));
+                    return;
+                }
+                const layers = await this.renderer.onAdd([{ state }]);
+                // Shown for the first time, not shown again.
+                added = layers[0] != null && !offMap;
+                this.settle(state, layers[0] ?? null);
+                await this.renderer.onPostProcess();
+                return;
             }
+
+            const currentFinger = state.fingerPrint();
+            const prevFinger = prevEntity.fingerPrint;
+            if (fingerPrintsEqual(currentFinger, prevFinger)) return;
+
+            const params: RasterLayerChangeParams<ActualLayer> = {
+                current: createRasterLayerEntity({ layer: prevEntity.layer, state }),
+                prev: prevEntity,
+            };
+            const layers = await this.renderer.onChange([params]);
+            this.settle(state, layers[0] ?? null);
             await this.renderer.onPostProcess();
         });
         if (added) notifyOverlaysAdded([state]);
@@ -236,6 +272,7 @@ export abstract class RasterLayerController<ActualLayer extends object>
     async removeById(id: string): Promise<void> {
         await this.semaphore.withLock(async () => {
             this.upsertedIds.delete(id);
+            this.offMap.delete(id);
             const entity = this.rasterLayerManager.removeEntity(id);
             if (!entity) return;
             await this.renderer.onRemove([entity]);
@@ -247,6 +284,7 @@ export abstract class RasterLayerController<ActualLayer extends object>
     async clear(): Promise<void> {
         await this.semaphore.withLock(async () => {
             this.upsertedIds.clear();
+            this.offMap.clear();
             await this.renderer.onRemove(this.rasterLayerManager.allEntities());
             // manager を空にしてから onPostProcess を呼ぶ。GL 系の描画担当は remove では何もせず、
             // onPostProcess で manager の全部を描き直すので、逆の順だと clear() 後も地図に残る。
@@ -276,6 +314,21 @@ export abstract class RasterLayerController<ActualLayer extends object>
             await this.renderer.onAdd(states.map((state) => ({ state })));
             await this.renderer.onPostProcess();
         });
+    }
+
+    /**
+     * Records what the renderer made of `state`: a handle goes in the
+     * manager; none means nothing of it is on the map (the renderer has taken
+     * down any previous handle), so it waits in {@link offMap}.
+     */
+    private settle(state: RasterLayerState, layer: ActualLayer | null): void {
+        if (layer != null) {
+            this.offMap.delete(state.id);
+            this.rasterLayerManager.registerEntity(createRasterLayerEntity({ layer, state }));
+        } else {
+            this.rasterLayerManager.removeEntity(state.id);
+            this.offMap.set(state.id, offMapOf(state));
+        }
     }
 
     find(_position: GeoPoint): RasterLayerEntity<ActualLayer> | null {
