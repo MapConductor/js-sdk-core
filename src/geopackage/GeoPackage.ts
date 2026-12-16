@@ -1,6 +1,7 @@
 import type { PMTilesByteSource } from '../pmtiles/PMTilesByteSource';
 import { SqliteDatabase, type SqliteOpenOptions } from '../sqlite/SqliteDatabase';
 import type { SqliteValue } from '../sqlite/SqliteRecord';
+import { GeoPackageFeatureTable, type GeoPackageGeometryColumn } from './GeoPackageFeatureTable';
 import { GeoPackageTilePyramid, type GeoPackageTileMatrix } from './GeoPackageTilePyramid';
 
 /** A row of `gpkg_contents`: one table of tiles or features. */
@@ -39,6 +40,7 @@ export class GeoPackage {
         readonly database: SqliteDatabase,
         private readonly contentRows: GeoPackageContent[],
         private readonly srs: ReadonlyMap<number, GeoPackageSpatialRefSys>,
+        private readonly geometryColumnRows: GeoPackageGeometryColumn[],
     ) {}
 
     /**
@@ -82,7 +84,18 @@ export class GeoPackage {
                 definition: String(values.definition ?? 'undefined'),
             });
         }
-        return new GeoPackage(database, contents, srs);
+        const geometryColumns: GeoPackageGeometryColumn[] = [];
+        if (database.table('gpkg_geometry_columns')) {
+            for await (const { values } of database.rows('gpkg_geometry_columns')) {
+                geometryColumns.push({
+                    tableName: String(values.table_name),
+                    columnName: String(values.column_name),
+                    geometryTypeName: String(values.geometry_type_name ?? 'GEOMETRY'),
+                    srsId: num(values.srs_id) ?? 0,
+                });
+            }
+        }
+        return new GeoPackage(database, contents, srs, geometryColumns);
     }
 
     /** What the GeoPackage holds, one entry per table. */
@@ -104,6 +117,36 @@ export class GeoPackage {
         const hasMatrixSet = this.database.table('gpkg_tile_matrix_set') !== undefined;
         if (!hasMatrixSet) return [];
         return this.contentRows.filter((content) => /tile/i.test(content.dataType));
+    }
+
+    /** The feature tables: every content with a geometry column. */
+    featureTables(): readonly GeoPackageContent[] {
+        return this.contentRows.filter((content) => this.geometryColumn(content.tableName) !== undefined);
+    }
+
+    /** The geometry column of `tableName`, from `gpkg_geometry_columns`. */
+    geometryColumn(tableName: string): GeoPackageGeometryColumn | undefined {
+        const lowered = tableName.toLowerCase();
+        return this.geometryColumnRows.find((row) => row.tableName.toLowerCase() === lowered);
+    }
+
+    /**
+     * The feature table `tableName`, or the first feature table when it is
+     * omitted. Reads the root of its spatial index.
+     *
+     * @throws when there is no such table, or its geometry is in a system
+     *   the map cannot show as it is
+     */
+    async featureTable(tableName?: string, signal?: AbortSignal): Promise<GeoPackageFeatureTable> {
+        const tables = this.featureTables();
+        const content = tableName
+            ? tables.find((table) => table.tableName.toLowerCase() === tableName.toLowerCase())
+            : tables[0];
+        if (!content) {
+            throw new Error(tableName ? `no feature table named ${tableName}` : 'the GeoPackage has no feature table');
+        }
+        const column = this.geometryColumn(content.tableName)!;
+        return GeoPackageFeatureTable.create(this.database, content, column, this.srs.get(column.srsId) ?? null, signal);
     }
 
     /**

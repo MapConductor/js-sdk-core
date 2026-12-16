@@ -22,7 +22,7 @@ const source = readFileSync(new URL('../dist/tile-sw.js', import.meta.url), 'utf
  * OffscreenCanvas は与えない。与えなければ `canRenderOffscreen()` が偽になり、
  * ページ（メインスレッド）へ回す経路に入る。空と失敗の区別が要るのはそこ。
  */
-function loadWorker({ client, timers = { setTimeout, clearTimeout } }) {
+function loadWorker({ client, timers = { setTimeout, clearTimeout }, globals = {} }) {
     const listeners = new Map();
     // ワーカーが開いたポートは、閉じるまでイベントループを掴んだままになる
     // （node --test の子プロセスが終われなくなる）。作った端を控えておいて、
@@ -51,12 +51,14 @@ function loadWorker({ client, timers = { setTimeout, clearTimeout } }) {
         setTimeout: timers.setTimeout,
         clearTimeout: timers.clearTimeout,
         console: { log: () => {}, warn: () => {}, debug: () => {}, error: () => {} },
+        ...globals,
     };
     context.globalThis = context;
     vm.createContext(context);
     vm.runInContext(source, context);
     return {
         onFetch: listeners.get('fetch'),
+        onMessage: listeners.get('message'),
         close: () => {
             for (const channel of channels) {
                 channel.port1.close();
@@ -243,5 +245,262 @@ test('ページは中止の知らせを provider に渡し、捨てられた要�
         assert.equal(seen.length, 1);
     } finally {
         server.unregister('cancel-route');
+    }
+});
+
+// 失敗したタイルに ✕ を描く（LocalTileServer.configure({ showFailedTiles })）。
+// 既定は今まで通り 503 で、地図が要求し直す。✕ は絵なので地図に残り、要求し直されない。
+// 空のタイル（透明）と失敗したタイル（✕）を見分けるための、開発中だけの設定。
+
+/** 線を引いた回数と、出来上がった絵の大きさを控える OffscreenCanvas。 */
+function fakeCanvas() {
+    const drawn = { sizes: [], lines: 0, strokes: 0 };
+    class OffscreenCanvas {
+        constructor(width, height) {
+            this.width = width;
+            this.height = height;
+        }
+        getContext() {
+            return {
+                beginPath() {},
+                moveTo() {},
+                lineTo() { drawn.lines++; },
+                stroke() { drawn.strokes++; },
+            };
+        }
+        async convertToBlob() {
+            drawn.sizes.push(this.width);
+            return new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, this.width & 255])], { type: 'image/png' });
+        }
+    }
+    return { drawn, OffscreenCanvas };
+}
+
+/** 先に `deadline` で期限と ✕ の可否を伝え、それから `answer` を返すページ。 */
+function pageSaying(deadline, answer) {
+    const seen = { aborts: 0 };
+    return {
+        seen,
+        type: 'window',
+        focused: true,
+        postMessage: (message, transfer) => {
+            const port = transfer[0];
+            port.onmessage = (event) => {
+                if (event.data?.type === 'abort') seen.aborts++;
+            };
+            port.postMessage({ type: 'deadline', timeoutMs: 5000, ...deadline });
+            if (answer) port.postMessage(answer);
+        },
+    };
+}
+
+test('ページが ✕ を許したタイルは、描けなければ ✕ の絵で返り、キャッシュされない', async () => {
+    const canvas = fakeCanvas();
+    const worker = loadWorker({
+        client: pageSaying({ showFailed: true }, { result: null, outcome: 'failed' }),
+        globals: { OffscreenCanvas: canvas.OffscreenCanvas },
+    });
+    const response = await fetchTile(worker.onFetch, '/__tiles/route/256/10/1/2@2x.png');
+    worker.close();
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'image/png');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('x-mc-tile-outcome'), 'failed');
+    assert.deepEqual(canvas.drawn.sizes, [512], 'タイルの一辺 × 画素比の大きさで描く');
+    assert.equal(canvas.drawn.lines, 2, '対角線 2 本');
+});
+
+// ベクタータイルのようにデータを配る経路で ✕ の PNG を返すと、読む側はそれを
+// 「中身の無いタイル」と読み、透明な絵を作って地図に残してしまう（ブラウザで確認済み）。
+test('ページが ✕ を許さないタイル（データの経路）は、showFailedTiles でも 503 のまま', async () => {
+    const canvas = fakeCanvas();
+    const worker = loadWorker({
+        client: pageSaying({ showFailed: false }, { result: null, outcome: 'failed' }),
+        globals: { OffscreenCanvas: canvas.OffscreenCanvas },
+    });
+    worker.onMessage({ data: { type: 'sw-config', config: { showFailedTiles: true } } });
+    const response = await fetchTile(worker.onFetch);
+    worker.close();
+    assert.equal(response.status, 503);
+    assert.equal(canvas.drawn.sizes.length, 0);
+});
+
+test('何も言わないページ（古いページ）のタイルには ✕ を描かない', async () => {
+    const canvas = fakeCanvas();
+    const worker = loadWorker({
+        client: pageAnswering({ result: null, outcome: 'failed' }),
+        globals: { OffscreenCanvas: canvas.OffscreenCanvas },
+    });
+    worker.onMessage({ data: { type: 'sw-config', config: { showFailedTiles: true } } });
+    const response = await fetchTile(worker.onFetch);
+    worker.close();
+    assert.equal(response.status, 503);
+});
+
+test('答えるページが居ないときは、経路が絵かデータか分からないので ✕ を描かない', async () => {
+    const canvas = fakeCanvas();
+    const worker = loadWorker({ client: null, globals: { OffscreenCanvas: canvas.OffscreenCanvas } });
+    worker.onMessage({ data: { type: 'sw-config', config: { showFailedTiles: true } } });
+    const response = await fetchTile(worker.onFetch);
+    worker.close();
+    assert.equal(response.status, 503);
+});
+
+test('打ち切ったタイルも ✕ になり、ページには中止を伝える', async () => {
+    const canvas = fakeCanvas();
+    const page = pageSaying({ showFailed: true }, null);
+    const fast = { setTimeout: (fn, ms) => setTimeout(fn, ms >= 5000 ? 10 : ms), clearTimeout };
+    const worker = loadWorker({ client: page, timers: fast, globals: { OffscreenCanvas: canvas.OffscreenCanvas } });
+    const response = await fetchTile(worker.onFetch);
+    await new Promise((r) => setTimeout(r, 20));
+    worker.close();
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-mc-tile-outcome'), 'failed');
+    assert.equal(page.seen.aborts, 1);
+});
+
+test('地図が捨てた要求には ✕ を描かない', async () => {
+    const canvas = fakeCanvas();
+    const page = pageSaying({ showFailed: true }, null);
+    const worker = loadWorker({ client: page, globals: { OffscreenCanvas: canvas.OffscreenCanvas } });
+    const map = new AbortController();
+    const pending = fetchTile(worker.onFetch, undefined, undefined, map.signal);
+    await new Promise((r) => setTimeout(r, 20));
+    map.abort();
+    const response = await pending;
+    worker.close();
+    assert.equal(response.status, 503);
+    assert.equal(canvas.drawn.sizes.length, 0);
+});
+
+/** 先に期限を伝え、`answerAfter` ms 後に答える（null なら答えない）ページ。 */
+function pageWithDeadline(timeoutMs, answerAfter, answer) {
+    const seen = { aborts: 0 };
+    return {
+        seen,
+        type: 'window',
+        focused: true,
+        postMessage: (message, transfer) => {
+            const port = transfer[0];
+            port.onmessage = (event) => {
+                if (event.data?.type === 'abort') seen.aborts++;
+            };
+            port.postMessage({ type: 'deadline', timeoutMs });
+            if (answerAfter != null) setTimeout(() => port.postMessage(answer), answerAfter);
+        },
+    };
+}
+
+test('ページが長めの期限を伝えれば、既定の打ち切りを過ぎても待つ', async () => {
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 9]);
+    // 既定の 5 秒は 10 ms に縮め、ページが伝える 300 ms はそのまま。
+    const fast = { setTimeout: (fn, ms) => setTimeout(fn, ms === 5000 ? 10 : ms), clearTimeout };
+    const page = pageWithDeadline(300, 80, { result: png, outcome: 'tile' });
+    const worker = loadWorker({ client: page, timers: fast });
+    const response = await fetchTile(worker.onFetch);
+    worker.close();
+    assert.equal(response.status, 200);
+    assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [...png]);
+    assert.equal(page.seen.aborts, 0);
+});
+
+test('伝えた期限を過ぎたら打ち切る', async () => {
+    const page = pageWithDeadline(60, null);
+    const worker = loadWorker({ client: page });
+    const started = Date.now();
+    const response = await fetchTile(worker.onFetch);
+    const waited = Date.now() - started;
+    await new Promise((r) => setTimeout(r, 20));
+    worker.close();
+    assert.equal(response.status, 503);
+    assert.ok(waited >= 50 && waited < 1000, `60 ms で打ち切るはずが ${waited} ms`);
+    assert.equal(page.seen.aborts, 1);
+});
+
+test('期限 Infinity なら打ち切らない', async () => {
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 7]);
+    const fast = { setTimeout: (fn, ms) => setTimeout(fn, ms >= 5000 ? 10 : ms), clearTimeout };
+    const page = pageWithDeadline(Infinity, 80, { result: png, outcome: 'tile' });
+    const worker = loadWorker({ client: page, timers: fast });
+    const response = await fetchTile(worker.onFetch);
+    worker.close();
+    assert.equal(response.status, 200);
+});
+
+test('timeoutMs は正の数か Infinity だけ受け付ける', async () => {
+    const { LocalTileServer } = await import('../dist/index.mjs');
+    const server = LocalTileServer.startServer();
+    const provider = { renderTile: () => null };
+    for (const bad of [0, -1, NaN]) {
+        assert.throws(() => server.configure({ timeoutMs: bad }), RangeError);
+        assert.throws(() => server.register('bad-route', provider, { timeoutMs: bad }), RangeError);
+    }
+    assert.equal(server.hasProvider('bad-route'), false, '受け付けなかった経路は登録しない');
+    server.register('slow-route', provider, { timeoutMs: Infinity });
+    server.configure({ timeoutMs: 30_000, showFailedTiles: false });
+    server.unregister('slow-route');
+    server.configure({ timeoutMs: 5000 });
+});
+
+/**
+ * ページ側の LocalTileServer を、偽の Service Worker の下で動かす。
+ * tile-request を 1 件送り、ページがポートに返したものを全部集める。
+ */
+async function askPage(server, pathname) {
+    const replies = [];
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (event) => replies.push(event.data);
+    pageListeners.message({ data: { type: 'tile-request', pathname }, ports: [channel.port2] });
+    await new Promise((r) => setTimeout(r, 20));
+    channel.port1.close();
+    channel.port2.close();
+    return replies;
+}
+
+const pageListeners = {};
+
+test('ページは経路ごとに期限と ✕ の可否を伝え、データの経路には ✕ を許さない', async () => {
+    const realNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: {
+            serviceWorker: {
+                controller: { postMessage: () => {} },
+                register: () => Promise.resolve(),
+                addEventListener: (type, fn) => { pageListeners[type] = fn; },
+            },
+        },
+    });
+    globalThis.location = new URL('https://example.test/');
+    const { LocalTileServer } = await import('../dist/index.mjs');
+    const server = LocalTileServer.startServer();
+    try {
+        server.startServiceWorker('/tile-sw.js');
+        const failing = { renderTile: () => { throw new Error('boom'); } };
+        server.register('pictures', failing);
+        server.register('vectors', failing, { content: 'data', timeoutMs: 20_000 });
+
+        // 既定のまま（5 秒、✕ なし）なら何も言わない。
+        let replies = await askPage(server, '/__tiles/pictures/256/1/0/0.png');
+        assert.equal(replies.filter((m) => m.type === 'deadline').length, 0);
+
+        server.configure({ showFailedTiles: true });
+        replies = await askPage(server, '/__tiles/pictures/256/1/0/0.png');
+        assert.deepEqual(
+            replies.find((m) => m.type === 'deadline'),
+            { type: 'deadline', timeoutMs: 5000, showFailed: true, config: { showFailedTiles: true } },
+        );
+        assert.equal(replies.at(-1).outcome, 'failed');
+
+        replies = await askPage(server, '/__tiles/vectors/256/1/0/0.png');
+        const deadline = replies.find((m) => m.type === 'deadline');
+        assert.equal(deadline.showFailed, false, 'データを ✕ の絵で答えてはいけない');
+        assert.equal(deadline.timeoutMs, 20_000);
+    } finally {
+        server.configure({ showFailedTiles: false });
+        server.unregister('pictures');
+        server.unregister('vectors');
+        delete globalThis.location;
+        if (realNavigator) Object.defineProperty(globalThis, 'navigator', realNavigator);
     }
 });

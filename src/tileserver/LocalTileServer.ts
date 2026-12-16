@@ -58,8 +58,60 @@ export interface SWCircle {
     readonly strokeWidth: number;
 }
 
+/** How the local tile server treats the tiles it is asked for. */
+export interface LocalTileServerOptions {
+    /**
+     * How long a tile drawn on the page may take before the service worker
+     * gives up on it, in milliseconds; `Infinity` waits however long it takes.
+     * A route may set its own ({@link TileRouteOptions.timeoutMs}). 5000 when
+     * never set.
+     */
+    timeoutMs?: number;
+    /**
+     * Answer a tile that could not be drawn -- it took too long, or the
+     * provider failed -- with a transparent tile crossed in red, instead of a
+     * failure the map asks again for. For telling such a tile apart from an
+     * empty one while developing: the map keeps the picture, so that tile is
+     * not asked for again until the map drops it (it is panned or zoomed
+     * away). Only for routes whose tiles are pictures
+     * ({@link TileRouteOptions.content}). Off when never set.
+     */
+    showFailedTiles?: boolean;
+}
+
+/** How the local tile server treats one route's tiles. */
+export interface TileRouteOptions {
+    /**
+     * How long one of this route's tiles may take, in milliseconds, over the
+     * server's {@link LocalTileServerOptions.timeoutMs}; `Infinity` waits
+     * however long it takes.
+     */
+    timeoutMs?: number;
+    /**
+     * What the tiles are: `'image'`, pictures a map shows, or `'data'`, bytes
+     * another reader decodes, such as vector tiles. A data tile that failed
+     * is never crossed out ({@link LocalTileServerOptions.showFailedTiles}):
+     * its reader would take the picture for a tile with nothing in it.
+     * `'image'` when never set.
+     */
+    content?: 'image' | 'data';
+}
+
+/** What the service worker waits for when neither the server nor the route says. */
+const DEFAULT_TILE_TIMEOUT_MS = 5000;
+
+function checkTimeout(timeoutMs: number | undefined): void {
+    if (timeoutMs === undefined) return;
+    if (typeof timeoutMs !== 'number' || Number.isNaN(timeoutMs) || timeoutMs <= 0) {
+        throw new RangeError(`timeoutMs must be a positive number of milliseconds or Infinity, not ${timeoutMs}`);
+    }
+}
+
 export class LocalTileServer {
     private readonly providers = new Map<string, TileProvider>();
+    private readonly routeOptions = new Map<string, TileRouteOptions>();
+    private timeoutMs = DEFAULT_TILE_TIMEOUT_MS;
+    private showFailedTiles = false;
     private static instance: LocalTileServer | null = null;
     private static swRegistered = false;
     private workerRenderer: Worker | null = null;
@@ -113,12 +165,47 @@ export class LocalTileServer {
         this.pendingRequests.clear();
     }
 
-    register(routeId: string, provider: TileProvider): void {
+    /**
+     * Changes how tiles are treated, from the next tile asked for. Settings
+     * left out are kept.
+     *
+     * @throws RangeError when `timeoutMs` is not a positive number or Infinity
+     */
+    configure(options: LocalTileServerOptions): void {
+        checkTimeout(options.timeoutMs);
+        if (options.timeoutMs !== undefined) this.timeoutMs = options.timeoutMs;
+        if (options.showFailedTiles !== undefined) this.showFailedTiles = options.showFailedTiles;
+        this.postToSW({ type: 'sw-config' });
+    }
+
+    /**
+     * Serves `provider`'s tiles at `routeId`.
+     *
+     * @throws RangeError when `options.timeoutMs` is not a positive number or Infinity
+     */
+    register(routeId: string, provider: TileProvider, options?: TileRouteOptions): void {
+        checkTimeout(options?.timeoutMs);
         this.providers.set(routeId, provider);
+        if (options) this.routeOptions.set(routeId, { ...options });
+        else this.routeOptions.delete(routeId);
+    }
+
+    /** How long the service worker waits for one of `routeId`'s tiles. */
+    private timeoutFor(routeId: string): number {
+        return this.routeOptions.get(routeId)?.timeoutMs ?? this.timeoutMs;
+    }
+
+    /**
+     * What the service worker is told with every message: a worker the
+     * browser stopped and started again has forgotten it.
+     */
+    private swConfig(): { showFailedTiles: boolean } {
+        return { showFailedTiles: this.showFailedTiles };
     }
 
     unregister(routeId: string): void {
         this.providers.delete(routeId);
+        this.routeOptions.delete(routeId);
         this.postToSW({ type: 'sw-unregister', routeId });
     }
 
@@ -172,6 +259,7 @@ export class LocalTileServer {
                     zoomScales: data.zoomScales,
                     extraIconScale: data.extraIconScale,
                     declutterPx: data.declutterPx ?? 0,
+                    config: this.swConfig(),
                 },
                 [channel.port2],
             );
@@ -276,13 +364,13 @@ export class LocalTileServer {
             };
             const fallback = setTimeout(() => finish(false), 30_000);
             channel.port1.onmessage = (event) => finish(event.data?.ok !== false);
-            controller.postMessage(message, [channel.port2]);
+            controller.postMessage({ ...message, config: this.swConfig() }, [channel.port2]);
         });
     }
 
     private postToSW(msg: object): void {
         if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
-            navigator.serviceWorker.controller.postMessage(msg);
+            navigator.serviceWorker.controller.postMessage({ ...msg, config: this.swConfig() });
         }
     }
 
@@ -455,6 +543,14 @@ export class LocalTileServer {
             }
             const [, routeId, z, x, y, ratio] = match;
             const request: TileRequest = { x: +x, y: +y, z: +z, pixelRatio: parseTilePixelRatio(ratio) };
+            // How long the worker should wait for this one; it starts with
+            // the default and waits this long from here instead.
+            // It also says whether a failure here may be crossed out.
+            const timeoutMs = this.timeoutFor(routeId);
+            const showFailed = this.showFailedTiles && this.routeOptions.get(routeId)?.content !== 'data';
+            if (timeoutMs !== DEFAULT_TILE_TIMEOUT_MS || this.showFailedTiles) {
+                event.ports[0].postMessage({ type: 'deadline', timeoutMs, showFailed, config: this.swConfig() });
+            }
             // The service worker says on this port when the map stopped
             // waiting for the tile, so the provider can give it up instead of
             // drawing it ahead of the tiles still on screen.
@@ -470,14 +566,14 @@ export class LocalTileServer {
                         // its shared transparent tile), so transferring their
                         // buffer would detach it and break subsequent responses.
                         const bytes = new Uint8Array(outcome.bytes);
-                        event.ports[0].postMessage({ result: bytes, outcome: 'tile' }, [bytes.buffer]);
+                        event.ports[0].postMessage({ result: bytes, outcome: 'tile', config: this.swConfig() }, [bytes.buffer]);
                         return;
                     }
-                    event.ports[0].postMessage({ result: null, outcome: outcome.kind });
+                    event.ports[0].postMessage({ result: null, outcome: outcome.kind, config: this.swConfig() });
                 },
                 // The worker died, the page is tearing down: the service worker
                 // has to hear something, and what it must not hear is "empty".
-                () => event.ports[0].postMessage({ result: null, outcome: 'failed' }),
+                () => event.ports[0].postMessage({ result: null, outcome: 'failed', config: this.swConfig() }),
             );
         });
     }

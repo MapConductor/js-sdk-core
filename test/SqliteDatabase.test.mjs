@@ -222,3 +222,19 @@ test('a file that is not SQLite is refused', async () => {
         /not a SQLite database/,
     );
 });
+
+test('the change counter goes up with every write, so it can key caches', async () => {
+    const counters = [];
+    for (const writes of [1, 2, 5]) {
+        const fixture = build(4096, (db) => {
+            db.exec('CREATE TABLE t (a)');
+            for (let i = 1; i < writes; i++) db.exec(`INSERT INTO t VALUES (${i})`);
+        });
+        try {
+            counters.push((await SqliteDatabase.open(new BytesSource(fixture.bytes))).header.changeCounter);
+        } finally {
+            fixture.done();
+        }
+    }
+    assert.ok(counters[0] > 0 && counters[0] < counters[1] && counters[1] < counters[2], `${counters}`);
+});
