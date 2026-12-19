@@ -17,10 +17,16 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 import {
+  AddProgressTracker,
+  OwnedOverlays,
+  RasterLayerSource,
   createGeoPoint,
   createGeoRectBounds,
   createMapCameraPosition,
+  createRasterLayerState,
+  infoBubbleOffset,
   resolveAttributionRules,
+  resolveMapAttributions,
 } from '../dist/index.mjs';
 
 const PLATFORM = 'js';
@@ -56,8 +62,109 @@ const camera = (c) => createMapCameraPosition({
     : null,
 });
 
+const rasterLayer = (l) => createRasterLayerState({
+  visible: l.visible,
+  source: l.source.type === 'UrlTemplate'
+    ? RasterLayerSource.UrlTemplate({
+      template: l.source.template,
+      minZoom: l.source.minZoom ?? null,
+      maxZoom: l.source.maxZoom ?? null,
+      attributionRules: (l.source.attributionRules ?? []).map(rule),
+    })
+    : RasterLayerSource.TileJson(l.source.url),
+});
+
+/**
+ * The vector's lists through OwnedOverlays into a collector standing for the
+ * map's, with `others` there from other overlays.
+ */
+function ownedOverlays(input) {
+  const objects = new Map();
+  const obj = (s) => {
+    if (!objects.has(s.ref)) objects.set(s.ref, { id: s.id, value: s.value, ref: s.ref });
+    return objects.get(s.ref);
+  };
+  const held = new Map((input.others ?? []).map((s) => [s.id, obj(s)]));
+  const collector = {
+    batchChanges: (f) => f(),
+    applyDiff: (added, removedIds) => {
+      for (const id of removedIds) held.delete(id);
+      for (const s of added) held.set(s.id, s);
+    },
+  };
+  const owned = new OwnedOverlays(collector, (target, source) => { target.value = source.value; });
+  return input.steps.map((step) => {
+    let added = [];
+    let removedIds = [];
+    if (step.clear) {
+      const before = new Set(held.keys());
+      owned.clear();
+      removedIds = [...before].filter((id) => !held.has(id));
+    } else {
+      ({ added, removedIds } = owned.set(step.set.map(obj)));
+    }
+    return {
+      added: added.map((s) => s.ref),
+      removedIds: [...removedIds].sort(),
+      holds: Object.fromEntries([...held.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, s]) => [id, { ref: s.ref, value: s.value }])),
+    };
+  });
+}
+
+/** The vector's timeline on a clock that starts at 10000 ms and moves only on `advance`. */
+function addProgress(input) {
+  let now = 10_000;
+  let order = 0;
+  const tasks = new Map();
+  const calls = [];
+  const timers = {
+    set: (cb, ms) => { const h = ++order; tasks.set(h, { due: now + ms, order: h, cb }); return h; },
+    clear: (h) => tasks.delete(h),
+  };
+  const tracker = new AddProgressTracker(() => ({
+    onAddStart: (t) => calls.push(`start ${t}`),
+    onAddProgress: (a, t) => calls.push(`progress ${a}/${t}`),
+    onAddEnd: (t) => calls.push(`end ${t}`),
+  }), () => now, timers);
+  const objects = new Map();
+  const obj = (s) => { if (!objects.has(s.ref)) objects.set(s.ref, { id: s.id }); return objects.get(s.ref); };
+  let lastIds = new Set();
+  for (const step of input.steps) {
+    if (step.set) {
+      const list = step.set.map(obj);
+      const ids = new Set(list.map((s) => s.id));
+      tracker.track(list.filter((s) => !lastIds.has(s.id)), [...lastIds].filter((id) => !ids.has(id)), list.length);
+      lastIds = ids;
+    } else if (step.arrived) {
+      tracker.arrived(step.arrived.map((ref) => objects.get(ref)));
+    } else if ('drawing' in step) {
+      tracker.drawingChanged(step.drawing);
+    } else if ('advance' in step) {
+      const end = now + step.advance;
+      for (;;) {
+        const next = [...tasks.values()]
+          .filter((t) => t.due <= end)
+          .sort((a, b) => a.due - b.due || a.order - b.order)[0];
+        if (!next) break;
+        tasks.delete(next.order);
+        now = Math.max(now, next.due);
+        next.cb();
+      }
+      now = end;
+    }
+  }
+  return calls;
+}
+
 const ADAPTERS = {
   resolveAttributionRules: (i) => resolveAttributionRules(i.rules.map(rule), camera(i.camera)),
+  resolveMapAttributions: (i) =>
+    resolveMapAttributions(i.designRules.map(rule), i.rasterLayers.map(rasterLayer), camera(i.camera)),
+  OwnedOverlays: ownedOverlays,
+  AddProgressTracker: addProgress,
+  infoBubbleOffset: (i) => infoBubbleOffset(i),
 };
 
 const vectors = join(parity, 'vectors');

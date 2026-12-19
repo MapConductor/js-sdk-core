@@ -9,3 +9,5 @@ export * from "./PolylineState";
 export * from "./PolylineTilingOptions";
 export * from "./PolylineTileSet";
 export * from "./PolylineTiler";
+
+export * from './SyncPolylineState';

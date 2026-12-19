@@ -9,3 +9,5 @@ export * from "./CircleState";
 export * from "./CircleTilingOptions";
 export * from "./CircleTileSet";
 export * from "./CircleTiler";
+
+export * from './SyncCircleState';

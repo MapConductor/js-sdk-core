@@ -33,3 +33,6 @@ export * from './DefaultMarkerEventController';
 // `MarkerGrid` という内部の型なので、名前もそちらに揃える。
 export * as MarkerGrid from './MarkerGrid';
 export * from "./MarkerDrawOrder"
+
+export * from './SyncMarkerState';
+export * from './MarkerAnimationStore';

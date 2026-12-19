@@ -1,1 +1,1 @@
-export * from './InfoBubbleEntry';
+export * from './InfoBubbleEntry';export * from './InfoBubbleOffset';
