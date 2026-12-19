@@ -1,3 +1,4 @@
+import { samePoints } from '../features/SamePoints';
 import type { PolygonState } from './PolygonState';
 
 /**
@@ -8,7 +9,7 @@ import type { PolygonState } from './PolygonState';
  * @internal
  */
 export function syncPolygonState(target: PolygonState, source: PolygonState): void {
-    if (target.points !== source.points) target.points = source.points;
+    if (!samePoints(target.points, source.points)) target.points = source.points;
     // Holes replaced later are unioned by the renderer's resolveHoles(), as with
     // vertex drags; unioning here would make them differ from source every render.
     if (target.holes !== source.holes) target.holes = source.holes;
