@@ -22,3 +22,5 @@ export * from './MapViewStyleHost';
 export * from './MapViewStyle';
 export * from './applyStyleMutations';
 export * from './CameraPaddings';
+export * from './MapAttributions';
+export * from './MapViewScope';

@@ -12,3 +12,6 @@ export * from "./EncodedPolyline";
 export * from "./PolygonTilingOptions";
 export * from "./PolygonTileSet";
 export * from "./PolygonTiler";
+
+export * from './SyncPolygonState';
+export * from './BoundsRing';
