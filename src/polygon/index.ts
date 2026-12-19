@@ -14,3 +14,4 @@ export * from "./PolygonTileSet";
 export * from "./PolygonTiler";
 
 export * from './SyncPolygonState';
+export * from './BoundsRing';

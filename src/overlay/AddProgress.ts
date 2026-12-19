@@ -24,7 +24,6 @@
  * A list that brings new states while an earlier one is still being added
  * starts over: a new `onAddStart` with only the new states, and no `onAddEnd`
  * for the earlier list.
- * @internal
  */
 export interface AddProgressCallbacks {
     onAddStart?: (total: number) => void;
