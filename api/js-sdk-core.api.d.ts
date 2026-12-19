@@ -6966,33 +6966,6 @@ interface NativeMapExtensionCapable extends MapViewControllerInterface {
 }
 declare function isNativeMapExtensionCapable(controller: MapViewControllerInterface | null): controller is NativeMapExtensionCapable;
 
-/**
- * The info bubble's look, as a stylesheet rather than style attributes.
- *
- * Everything the bubble draws is CSS on one element and its two pseudo-elements,
- * so an app can restyle all of it — tail and corners included — from its own
- * stylesheet, through these custom properties:
- *
- *   --mc-bubble-color          fill                 (#ffffff)
- *   --mc-bubble-border-color   outline              (#000000)
- *   --mc-bubble-border-width   outline width        (2px)
- *   --mc-bubble-padding        space around content (8px)
- *   --mc-bubble-corner-radius  corner radius        (4px)
- *   --mc-bubble-tail-size      tail height and base (8px)
- *
- * Lengths need a unit. The defaults are fallbacks rather than declarations, so a
- * value set on any ancestor — `:root` included — reaches the bubble.
- *
- * The rules are one class strong (`.mc-info-bubble`), and the stylesheet goes
- * first in <head>. So an app's own class wins — same strength, later — while a
- * reset such as `* { margin: 0; padding: 0 }` does not: `*` has no specificity,
- * and when these rules were inside `:where()` (none either) a reset loaded
- * after them took the bubble's padding and the margin its tail hangs in.
- *
- * Web only (it writes to `document`); shared by js-sdk-react, js-sdk-vue and
- * astro-sdk.
- */
-
 interface MarkerOptions extends Partial<Omit<MarkerState, 'fingerPrint'>> {
     position: GeoPoint;
     id?: string;

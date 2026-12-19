@@ -1,4 +1,4 @@
-/**
+/*
  * The info bubble's look, as a stylesheet rather than style attributes.
  *
  * Everything the bubble draws is CSS on one element and its two pseudo-elements,
