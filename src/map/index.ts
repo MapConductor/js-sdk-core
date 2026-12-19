@@ -24,3 +24,4 @@ export * from './applyStyleMutations';
 export * from './CameraPaddings';
 export * from './MapAttributions';
 export * from './MapViewScope';
+export * from './MapViewBinder';
