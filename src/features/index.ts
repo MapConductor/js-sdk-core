@@ -4,3 +4,4 @@ export * from './GeoRectBounds';
 export * from './RandomId';
 export * from './hash-utils';
 export * from './subscribe';
+export * from './SamePoints';

@@ -1,3 +1,4 @@
+import { samePoints } from '../features/SamePoints';
 import type { PolylineState } from './PolylineState';
 
 /**
@@ -8,7 +9,7 @@ import type { PolylineState } from './PolylineState';
  * @internal
  */
 export function syncPolylineState(target: PolylineState, source: PolylineState): void {
-    if (target.points !== source.points) target.points = source.points;
+    if (!samePoints(target.points, source.points)) target.points = source.points;
     if (target.strokeColor !== source.strokeColor) target.strokeColor = source.strokeColor;
     if (target.strokeWidth !== source.strokeWidth) target.strokeWidth = source.strokeWidth;
     if (target.geodesic !== source.geodesic) target.geodesic = source.geodesic;

@@ -8,7 +8,7 @@ import type { CircleState } from './CircleState';
  * @internal
  */
 export function syncCircleState(target: CircleState, source: CircleState): void {
-    if (target.center !== source.center) target.center = source.center;
+    if (!target.center.equals(source.center)) target.center = source.center;
     if (target.radiusMeters !== source.radiusMeters) target.radiusMeters = source.radiusMeters;
     if (target.strokeColor !== source.strokeColor) target.strokeColor = source.strokeColor;
     if (target.strokeWidth !== source.strokeWidth) target.strokeWidth = source.strokeWidth;
