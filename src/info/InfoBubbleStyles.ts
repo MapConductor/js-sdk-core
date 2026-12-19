@@ -96,7 +96,7 @@ export function ensureInfoBubbleStyles(): void {
     sheetFor(BASE_ID, BASE_CSS);
 }
 
-/** @internal */
+/** The bubble's look as values: what `<InfoBubble>` takes as props in each UI layer. */
 export interface InfoBubbleStyleValues {
     bubbleColor?: string;
     borderColor?: string;

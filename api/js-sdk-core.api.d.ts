@@ -6966,6 +6966,16 @@ interface NativeMapExtensionCapable extends MapViewControllerInterface {
 }
 declare function isNativeMapExtensionCapable(controller: MapViewControllerInterface | null): controller is NativeMapExtensionCapable;
 
+/** The bubble's look as values: what `<InfoBubble>` takes as props in each UI layer. */
+interface InfoBubbleStyleValues {
+    bubbleColor?: string;
+    borderColor?: string;
+    borderWidth?: number;
+    contentPadding?: number;
+    cornerRadius?: number;
+    tailSize?: number;
+}
+
 interface MarkerOptions extends Partial<Omit<MarkerState, 'fingerPrint'>> {
     position: GeoPoint;
     id?: string;
