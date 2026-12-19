@@ -10,6 +10,8 @@ import {
   createCircleState,
   createGeoPoint,
   createMarkerState,
+  createRasterLayerState,
+  RasterLayerSource,
 } from '../dist/index.mjs';
 
 /**
@@ -36,6 +38,8 @@ function fakeController() {
     compositionPolygons: async () => {},
     compositionGroundImages: async () => {},
     compositionRasterLayers: async () => {},
+    hasRasterLayer: (s) => has.has(s.id),
+    updateRasterLayer: async (s) => { calls.push(`updateRasterLayer ${s.id}`); },
     setMarkerAnimationOverlayHost: (host) => { calls.push(host ? 'host set' : 'host cleared'); },
     applyUISettings: (s) => { calls.push(`ui ${s.scrollGesturesEnabled}`); },
     setCameraRestriction: (r) => { calls.push(`restriction ${r === null ? 'none' : 'set'}`); },
@@ -137,4 +141,19 @@ test('applyUISettings, applyCameraRestriction and releaseServices', () => {
   assert.equal(registry.get(MarkerRenderingSupportKey) ?? null, null);
   assert.equal(registry.get(VectorStyleSupportKey) ?? null, null);
   assert.equal(registry.get(otherKey), keep);
+});
+
+test('onRasterLayerUpdated hears an in-place raster change', async () => {
+  const scope = new MapViewScope();
+  const binder = new MapViewBinder(scope);
+  const controller = fakeController();
+  const heard = [];
+  const layer = createRasterLayerState({ id: 'r', source: RasterLayerSource.UrlTemplate({ template: 'https://a/{z}/{x}/{y}.png' }) });
+  scope.rasterLayerCollector.add(layer);
+  binder.bindOverlays(controller, { onRasterLayerUpdated: (s) => heard.push(s.id) });
+  controller.has.add('r');
+  layer.visible = false;
+  await tick();
+  assert.deepEqual(heard, ['r']);
+  assert.ok(controller.calls.includes('updateRasterLayer r'));
 });

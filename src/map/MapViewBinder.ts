@@ -2,6 +2,7 @@ import type { MapViewControllerInterface } from '../controller/MapViewController
 import type { OverlayCollector } from '../overlay/OverlayCollector';
 import type { MarkerAnimationOverlayHost } from '../marker/MarkerAnimationOverlay';
 import type { MarkerState } from '../marker/MarkerState';
+import type { RasterLayerState } from '../raster/RasterLayerState';
 import type { MapUISettings } from '../settings/MapUISettings';
 import type { CameraRestriction } from './CameraRestriction';
 import type { MapOverlayRegistry } from './MapOverlayRegistry';
@@ -18,6 +19,11 @@ export interface MapViewBinderHooks {
      * re-projects what follows markers on screen, such as info bubbles.
      */
     onMarkerUpdated?: (state: MarkerState) => void;
+    /**
+     * A raster layer on the map changed in place (shown, hidden, a new source).
+     * The view re-resolves what depends on it, such as the attribution.
+     */
+    onRasterLayerUpdated?: (state: RasterLayerState) => void;
 }
 
 type Capable = Record<string, ((state: never) => unknown) | undefined>;
@@ -91,7 +97,7 @@ export class MapViewBinder {
         handle(scope.polylineCollector, 'Polyline');
         handle(scope.polygonCollector, 'Polygon');
         handle(scope.groundImageCollector, 'GroundImage');
-        handle(scope.rasterLayerCollector, 'RasterLayer');
+        handle(scope.rasterLayerCollector, 'RasterLayer', hooks.onRasterLayerUpdated);
 
         const animated = controller as unknown as {
             setMarkerAnimationOverlayHost?: (host: MarkerAnimationOverlayHost | null) => void;
