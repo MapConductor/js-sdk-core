@@ -2353,6 +2353,12 @@ interface MarkerAnimationOverlayEntry {
     animation: MarkerAnimation;
     durationMillis: number;
     onFinished: () => void;
+    /**
+     * Which start of `MarkerAnimationStore` this is: a new animation of the
+     * same marker is another entry with a larger serial. The UI layers key
+     * the animation's view by id and serial. Set by the store.
+     */
+    serial?: number;
 }
 /**
  * Implemented by the view layer (e.g. a React component) that owns the
@@ -3565,6 +3571,8 @@ declare class StrategyMarkerController<ActualMarker> implements SlottedOverlayCo
     private lastKnownBounds;
     private readonly semaphore;
     private pendingStates;
+    /** The ids of the last `add`, all of which the strategy has (see `add`). */
+    private handed;
     dragStartListener: OnMarkerEventHandler | null;
     dragListener: OnMarkerEventHandler | null;
     dragEndListener: OnMarkerEventHandler | null;
