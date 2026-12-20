@@ -37,6 +37,8 @@ export class StrategyMarkerController<ActualMarker>
     private lastKnownBounds: GeoRectBounds | null = null;
     private readonly semaphore = new Mutex();
     private pendingStates: MarkerState[] | null = null;
+    /** The ids of the last `add`, all of which the strategy has (see `add`). */
+    private handed: ReadonlySet<string> = new Set();
 
     dragStartListener: OnMarkerEventHandler | null = null;
     dragListener: OnMarkerEventHandler | null = null;
@@ -109,15 +111,20 @@ export class StrategyMarkerController<ActualMarker>
             this.pendingStates = data;
             return;
         }
-        let nowOnMap: MarkerState[] = [];
+        // A state is on the map once the strategy has it. A clustering strategy
+        // draws it as itself or inside a cluster, later (its renders are queued),
+        // and the members of a cluster have no entity of their own, so the
+        // manager cannot tell. The states new since the last add are reported;
+        // an id that leaves the list is forgotten, so adding it again reports
+        // it again. Same as android-sdk-core and flatter-sdk-core.
+        let added: MarkerState[] = [];
         await this.semaphore.withLock(async () => {
-            const manager = this.strategy.markerManager;
-            const fresh = data.filter((state) => !manager.hasEntity(state.id));
             await this.strategy.onAdd({ data, viewport: bounds, renderer: this.renderer });
-            // The strategy keeps every marker it shows (or clusters) in its manager.
-            nowOnMap = fresh.filter((state) => manager.hasEntity(state.id));
+            const previous = this.handed;
+            added = data.filter((state) => !previous.has(state.id));
+            this.handed = new Set(data.map((state) => state.id));
         });
-        notifyOverlaysAdded(nowOnMap);
+        notifyOverlaysAdded(added);
     }
 
     async update(state: MarkerState): Promise<void> {
@@ -140,6 +147,7 @@ export class StrategyMarkerController<ActualMarker>
                 await this.renderer.onRemove(entities);
             }
             this.strategy.clear();
+            this.handed = new Set();
             // Markers queued before the first camera fix were cleared too; don't add them later.
             this.pendingStates = null;
             await this.renderer.onPostProcess();

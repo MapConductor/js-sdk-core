@@ -26,6 +26,7 @@ import {
     RasterLayerManager,
     RasterLayerSource,
     StrategyMarkerController,
+    subscribeOverlaysAdded,
 } from '../dist/index.mjs';
 
 /**
@@ -300,6 +301,37 @@ test('ストラテジ駆動のマーカー（クラスタ等）: 新しく管理
     await controller.add([marker('m2')]);
     await controller.add([m1, marker('m2')]);
     assert.deepEqual(log.filter((l) => l.startsWith('onAdded')), ['onAdded:m1', 'onAdded:m2', 'onAdded:m1']);
+});
+
+test('ストラテジ駆動のマーカー: クラスタに飲み込まれて entity を持たないものも追加になる。clear では呼ばない', async () => {
+    const log = [];
+    const heard = [];
+    const unsubscribe = subscribeOverlaysAdded((states) => heard.push(...states.map((s) => s.id)));
+    try {
+        // 全部を 1 つのクラスタに入れるストラテジ: どの state も entity を持たない。
+        const strategy = {
+            markerManager: new MarkerManager(HexGeocellImpl.defaultGeocell(), 100),
+            async onAdd() {},
+            async onUpdate() {},
+            async onCameraChanged() {},
+            clear() {},
+        };
+        const controller = new StrategyMarkerController({ strategy, renderer: fakeRenderer(log, 'marker') });
+        await controller.onCameraChanged({ visibleRegion: { bounds: createGeoRectBounds({ southWest: p(-1, -1), northEast: p(1, 1) }) } });
+        const marker = (id) => createMarkerState({ id, position: p(0, 0), onAdded: (state) => log.push(`onAdded:${state.id}`) });
+        const m1 = marker('m1');
+        const m2 = marker('m2');
+        await controller.add([m1, m2]);
+        await controller.add([m1, m2]); // 同じ一覧の再送は追加ではない
+        assert.deepEqual(log, ['onAdded:m1', 'onAdded:m2']);
+        assert.deepEqual(heard, ['m1', 'm2']);
+        await controller.clear();
+        assert.deepEqual(log, ['onAdded:m1', 'onAdded:m2']);
+        await controller.add([m1]);
+        assert.deepEqual(log, ['onAdded:m1', 'onAdded:m2', 'onAdded:m1']);
+    } finally {
+        unsubscribe();
+    }
 });
 
 // ── 円・線・地表画像・ラスター ─────────────────────────────────────────────
