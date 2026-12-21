@@ -65,6 +65,7 @@ export class StrategyMarkerController<ActualMarker>
         this.markerManager = strategy.markerManager;
         this.renderer.animateStartListener = (state) => this.dispatchAnimateStart(state);
         this.renderer.animateEndListener = (state) => this.dispatchAnimateEnd(state);
+        this.renderer.currentEntity = (id) => this.strategy.markerManager.getEntity(id);
     }
 
     /**
