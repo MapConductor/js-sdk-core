@@ -68,6 +68,7 @@ export abstract class AbstractMarkerController<ActualMarker>
         this.clickListener = clickListener;
         this.renderer.animateStartListener = (state) => this.dispatchAnimateStart(state);
         this.renderer.animateEndListener = (state) => this.dispatchAnimateEnd(state);
+        this.renderer.currentEntity = (id) => this.markerManager.getEntity(id);
     }
 
     /**
