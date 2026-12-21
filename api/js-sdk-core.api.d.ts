@@ -2676,6 +2676,9 @@ declare abstract class AbstractMarkerOverlayRenderer<MapViewHolderType extends M
     animateStartListener: OnMarkerEventHandler | null;
     animateEndListener: OnMarkerEventHandler | null;
     animationOverlayHost: MarkerAnimationOverlayHost | null;
+    /** The newest overlay run of each animating marker. */
+    private readonly overlayRuns;
+    private overlayRunSerial;
     /**
      * Set to `true` by a subclass constructor when the provider can hide its
      * native marker (see `setMarkerVisible`) so animation can be delegated to

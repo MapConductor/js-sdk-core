@@ -53,6 +53,13 @@ export interface MarkerOverlayRenderer<ActualMarker> {
      */
     animationOverlayHost: MarkerAnimationOverlayHost | null;
 
+    /**
+     * Set by the marker controller: the entity registered now for a marker id,
+     * which an overlay animation shows again when it ends.
+     * @internal
+     */
+    currentEntity?: ((id: string) => MarkerEntity<ActualMarker> | null) | null;
+
     onAdd(data: AddParams[]): Promise<(ActualMarker | null)[]>
 
     onChange(data: ChangeParams<ActualMarker>[]) : Promise<(ActualMarker | null)[]>

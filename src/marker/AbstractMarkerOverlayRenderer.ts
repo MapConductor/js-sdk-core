@@ -51,6 +51,18 @@ export abstract class AbstractMarkerOverlayRenderer<
     animationOverlayHost: MarkerAnimationOverlayHost | null = null
 
     /**
+     * The entity registered now for a marker id. Set by the marker controller,
+     * which owns the MarkerManager; without it, an animation shows the entity
+     * it started with.
+     * @internal
+     */
+    currentEntity: ((id: string) => MarkerEntity<ActualMarker> | null) | null = null
+
+    /** The newest overlay run of each animating marker. */
+    private readonly overlayRuns = new Map<string, number>();
+    private overlayRunSerial = 0;
+
+    /**
      * Set to `true` by a subclass constructor when the provider can hide its
      * native marker (see `setMarkerVisible`) so animation can be delegated to
      * a screen-space overlay instead of interpolating geo coordinates.
@@ -126,19 +138,31 @@ export abstract class AbstractMarkerOverlayRenderer<
         const durationMillis =
             animation === MarkerAnimation.Drop ? this.dropAnimateDuration : this.bounceAnimateDuration;
 
+        const id = entity.state.id;
+        const run = ++this.overlayRunSerial;
+        this.overlayRuns.set(id, run);
+
         return new Promise((resolve) => {
             this.setMarkerVisible(entity, false);
             this.animateStartListener?.(entity.state);
 
             host({
-                id: entity.state.id,
+                id,
                 state: entity.state,
                 bitmapIcon: entity.state.icon?.toBitmapIcon() ?? FALLBACK_BITMAP_ICON,
                 animation,
                 durationMillis,
                 onFinished: () => {
-                    this.setMarkerVisible(entity, true);
-                    entity.state.animate(null);
+                    // A newer run of this marker owns its visibility and its
+                    // animation value; only the newest run gives them back.
+                    if (this.overlayRuns.get(id) === run) {
+                        this.overlayRuns.delete(id);
+                        // The entity is re-registered on every state change,
+                        // so show the one registered now.
+                        const current = this.currentEntity != null ? this.currentEntity(id) : entity;
+                        if (current != null) this.setMarkerVisible(current, true);
+                        entity.state.animate(null);
+                    }
                     this.animateEndListener?.(entity.state);
                     resolve();
                 },
