@@ -383,7 +383,31 @@ export abstract class BaseMapViewController {
 
   /** 地図クリックをアプリへ通知する。 */
   emitMapClick(point: GeoPoint): void {
+    this.deliverMapClick(point);
+  }
+
+  private readonly mapClickObservers = new Set<OnMapEventHandler>();
+
+  /**
+   * 地図のクリック（どのオーバーレイも取らなかったもの）を、アプリのリスナーの後に
+   * `observer` にも知らせる。アプリの `onMapClick` は 1 本しか持てないので、地図の
+   * クリックを読む拡張（VectorTileLayer の onClick など）はこちらを使う。
+   * クリックを横取りはしない。
+   *
+   * android-sdk / ios-sdk の `BaseMapViewController.addMapClickObserver` と同じ。
+   *
+   * @returns 聞くのをやめる関数。
+   */
+  addMapClickObserver(observer: OnMapEventHandler): () => void {
+    this.mapClickObservers.add(observer);
+    return () => {
+      this.mapClickObservers.delete(observer);
+    };
+  }
+
+  private deliverMapClick(point: GeoPoint): void {
     this.mapClickCallback?.(point);
+    for (const observer of [...this.mapClickObservers]) observer(point);
   }
 
   /** 地図の長押しをアプリへ通知する。 */
@@ -587,7 +611,7 @@ export abstract class BaseMapViewController {
   }
 
   protected notifyMapClick(point: GeoPoint): void {
-    this.mapClickCallback?.(point);
+    this.deliverMapClick(point);
   }
 
   protected notifyMapLongClick(point: GeoPoint): void {

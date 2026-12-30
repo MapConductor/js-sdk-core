@@ -18,3 +18,4 @@ export type {
 export { GeoPackageRTree } from './GeoPackageRTree';
 export { GEOPACKAGE_TILE_EXTENT, GeoPackageVectorTiles } from './GeoPackageVectorTiles';
 export type { GeoPackageSkippedTable, GeoPackageVectorTilesOptions } from './GeoPackageVectorTiles';
+export { geoPackageClickBox, geoPackageGeometryHit } from './GeoPackageHitTest';
