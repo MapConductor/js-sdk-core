@@ -16,15 +16,15 @@ declare function fromLatLng({ latitude, longitude, altitude, }: {
     latitude: number;
     longitude: number;
     altitude?: number | null;
-}): GeoPoint$1;
+}): GeoPoint;
 declare const fromLatLong: typeof fromLatLng;
 declare function fromLngLat({ longitude, latitude, altitude, }: {
     longitude: number;
     latitude: number;
     altitude?: number | null;
-}): GeoPoint$1;
+}): GeoPoint;
 declare const fromLongLat: typeof fromLngLat;
-declare function fromGeoPoint(position: GeoPointInterface): GeoPoint$1;
+declare function fromGeoPoint(position: GeoPointInterface): GeoPoint;
 /**
  * Creates a GeoPoint from latitude and longitude
  */
@@ -32,11 +32,11 @@ declare function createGeoPoint(params: {
     latitude: number;
     longitude: number;
     altitude?: number | null;
-}): GeoPoint$1;
+}): GeoPoint;
 /**
  * Represents a geographic coordinate point with latitude, longitude, and optional altitude.
  */
-interface GeoPoint$1 extends GeoPointInterface {
+interface GeoPoint extends GeoPointInterface {
     /** Latitude in degrees (-90 to 90) */
     latitude: number;
     /** Longitude in degrees (-180 to 180) */
@@ -44,18 +44,18 @@ interface GeoPoint$1 extends GeoPointInterface {
     /** Altitude in meters (optional) */
     altitude?: number | null;
     isValid(): boolean;
-    normalize(): GeoPoint$1;
-    wrap(): GeoPoint$1;
-    equals(other: GeoPoint$1): boolean;
+    normalize(): GeoPoint;
+    wrap(): GeoPoint;
+    equals(other: GeoPoint): boolean;
     hashCode(): number;
     toUrlValue(precision: number): string;
 }
-declare namespace GeoPoint$1 {
-    const fromLatLng: (latitude: number, longitude: number, altitude?: number | null) => GeoPoint$1;
-    const fromLatLong: (latitude: number, longitude: number, altitude?: number | null) => GeoPoint$1;
-    const fromLngLat: (longitude: number, latitude: number, altitude?: number | null) => GeoPoint$1;
-    const fromLongLat: (longitude: number, latitude: number, altitude?: number | null) => GeoPoint$1;
-    const from: (position: GeoPointInterface) => GeoPoint$1;
+declare namespace GeoPoint {
+    const fromLatLng: (latitude: number, longitude: number, altitude?: number | null) => GeoPoint;
+    const fromLatLong: (latitude: number, longitude: number, altitude?: number | null) => GeoPoint;
+    const fromLngLat: (longitude: number, latitude: number, altitude?: number | null) => GeoPoint;
+    const fromLongLat: (longitude: number, latitude: number, altitude?: number | null) => GeoPoint;
+    const from: (position: GeoPointInterface) => GeoPoint;
 }
 
 /**
@@ -74,26 +74,26 @@ declare namespace GeoPoint$1 {
  *
  * ヒットテストの**入力**座標は wrap しないこと。
  */
-declare function wrapClickedPoint(clicked: GeoPointInterface): GeoPoint$1;
-declare function wrapClickedPoint(clicked: GeoPointInterface | null | undefined): GeoPoint$1 | null;
+declare function wrapClickedPoint(clicked: GeoPointInterface): GeoPoint;
+declare function wrapClickedPoint(clicked: GeoPointInterface | null | undefined): GeoPoint | null;
 
 /**
  * Represents a rectangular geographic boundary
  */
 interface GeoRectBounds {
     /** Southwest corner of the boundary */
-    southWest: GeoPoint$1 | null;
+    southWest: GeoPoint | null;
     /** Northeast corner of the boundary */
-    northEast: GeoPoint$1 | null;
+    northEast: GeoPoint | null;
     /** Extends bounds to include a point */
-    center: GeoPoint$1 | null;
+    center: GeoPoint | null;
     equals: (other: GeoRectBounds | null) => boolean;
     extend(point: GeoPointInterface): void;
     /** 南西/北東のどちらかが未設定なら true。android-sdk / ios-sdk と同じくプロパティ。 */
     readonly isEmpty: boolean;
     intersects(other: GeoRectBounds): boolean;
     contains(point: GeoPointInterface): boolean;
-    toSpan(): GeoPoint$1 | null;
+    toSpan(): GeoPoint | null;
     toString(): string;
     toUrlValue(precision: number): string;
     union(other: GeoRectBounds | null): GeoRectBounds;
@@ -103,8 +103,8 @@ interface GeoRectBounds {
  * Creates a GeoRectBounds from two corner points
  */
 declare function createGeoRectBounds(params?: {
-    southWest?: GeoPoint$1 | null;
-    northEast?: GeoPoint$1 | null;
+    southWest?: GeoPoint | null;
+    northEast?: GeoPoint | null;
 }): GeoRectBounds;
 
 declare function createRandomId(): string;
@@ -122,7 +122,7 @@ declare const hashBool: (b: boolean) => 1231 | 1237;
 declare const hashNullable: (n: number | null | undefined) => number;
 declare const hashObj: (o: unknown) => number;
 declare const combineHash: (result: number, hash: number) => number;
-declare const hashGeoPoint: (p: GeoPoint$1) => number;
+declare const hashGeoPoint: (p: GeoPoint) => number;
 declare const generateIdFromHashes: (hashes: number[]) => number;
 
 type Unsubscribe = () => void;
@@ -134,10 +134,10 @@ declare const createSubject: <T>(isEqual: (a: T, b: T) => boolean) => {
 
 interface VisibleRegion {
     bounds: GeoRectBounds;
-    nearLeft: GeoPoint$1 | null;
-    nearRight: GeoPoint$1 | null;
-    farLeft: GeoPoint$1 | null;
-    farRight: GeoPoint$1 | null;
+    nearLeft: GeoPoint | null;
+    nearRight: GeoPoint | null;
+    farLeft: GeoPoint | null;
+    farRight: GeoPoint | null;
 }
 
 /**
@@ -232,7 +232,7 @@ declare function createMapCameraPosition({ position, zoom: givenZoom, bearing: g
  */
 interface MapCameraPosition {
     /** Kotlin-compatible camera target. */
-    position: GeoPoint$1;
+    position: GeoPoint;
     /**
      * Zoom level (typically 0-22, where higher is more zoomed in).
      *
@@ -420,8 +420,8 @@ interface MapViewHolder<ActualMapView, ActualMap> {
     mapView: ActualMapView;
     map: ActualMap;
     toScreenOffset(position: GeoPointInterface): ScreenOffsetResult;
-    fromScreenOffset(offset: Offset): Promise<GeoPoint$1 | null>;
-    fromScreenOffsetSync(offset: Offset): GeoPoint$1 | null;
+    fromScreenOffset(offset: Offset): Promise<GeoPoint | null>;
+    fromScreenOffsetSync(offset: Offset): GeoPoint | null;
     /**
      * The coordinate system the map engine is using now. Values from
      * {@link toProjectedPoint} are in it.
@@ -434,7 +434,7 @@ interface MapViewHolder<ActualMapView, ActualMap> {
      */
     toProjectedPoint(position: GeoPointInterface): Offset | null;
     /** Projected point in {@link coordinateSystem} -> geographic point. Null when it cannot be converted. */
-    fromProjectedPoint(point: Offset): GeoPoint$1 | null;
+    fromProjectedPoint(point: Offset): GeoPoint | null;
 }
 declare abstract class MapViewHolderBase<ActualMapView, ActualMap> implements MapViewHolder<ActualMapView, ActualMap> {
     abstract mapView: ActualMapView;
@@ -444,8 +444,8 @@ declare abstract class MapViewHolderBase<ActualMapView, ActualMap> implements Ma
      * Default async wrapper over the synchronous path. Holders whose provider
      * only offers an asynchronous projection API override this.
      */
-    fromScreenOffset(offset: Offset): Promise<GeoPoint$1 | null>;
-    fromScreenOffsetSync(_offset: Offset): GeoPoint$1 | null;
+    fromScreenOffset(offset: Offset): Promise<GeoPoint | null>;
+    fromScreenOffsetSync(_offset: Offset): GeoPoint | null;
     /**
      * Defaults to EPSG:3857 meters, which fits engines that only have Mercator
      * and engines showing a globe. Only engines with a coordinate system per
@@ -453,7 +453,7 @@ declare abstract class MapViewHolderBase<ActualMapView, ActualMap> implements Ma
      */
     get coordinateSystem(): MapCoordinateSystem;
     toProjectedPoint(position: GeoPointInterface): Offset | null;
-    fromProjectedPoint(point: Offset): GeoPoint$1 | null;
+    fromProjectedPoint(point: Offset): GeoPoint | null;
 }
 
 /**
@@ -576,7 +576,7 @@ interface OverlayController<StateType, EntityType, EventType> {
     add(data: StateType[]): Promise<void>;
     update(state: StateType): Promise<void>;
     clear(): Promise<void>;
-    find(position: GeoPoint$1): EntityType | null;
+    find(position: GeoPoint): EntityType | null;
     onCameraChanged(mapCameraPosition: MapCameraPosition): Promise<void> | void;
     /**
      * Cleanup resources when the controller is no longer needed.
@@ -1444,7 +1444,7 @@ declare enum MapProviderType {
 }
 
 type OnMapLoadedHandler<TState> = (state: TState) => void;
-type OnMapEventHandler = (point: GeoPoint$1) => void;
+type OnMapEventHandler = (point: GeoPoint) => void;
 type OnCameraMoveHandler = (camera: MapCameraPosition) => void;
 /**
  * Common props that every map-view component must accept.
@@ -1615,7 +1615,7 @@ interface MapViewControllerInterface {
      *
      * @returns 聞くのをやめる関数。
      */
-    addMapClickObserver?(observer: (point: GeoPoint) => void): () => void;
+    addMapClickObserver?(observer: OnMapEventHandler): () => void;
     /**
      * Replaces when this map draws its polylines as tiles (the provider's
      * `polylineTilingOptions` set it when the map was created). It takes effect
@@ -1674,7 +1674,7 @@ interface MapViewStateInterface<ActualMapDesignType extends MapDesignTypeInterfa
     /** Which map gestures the user may perform. See {@link MapUISettings}. */
     uiSettings: MapUISettings;
     moveCameraTo(cameraPosition: MapCameraPosition, durationMillis?: number): void;
-    moveCameraTo(position: GeoPoint$1, durationMillis?: number): void;
+    moveCameraTo(position: GeoPoint, durationMillis?: number): void;
     fitBounds(bounds: GeoRectBounds, padding?: number): void;
     getMapViewHolder(): MapViewHolder<unknown, unknown> | null;
 }
@@ -1794,7 +1794,7 @@ declare abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInt
     getRevision(): number;
     private notifyObservers;
     moveCameraTo(cameraPosition: MapCameraPosition, durationMillis?: number): void;
-    moveCameraTo(position: GeoPoint$1, durationMillis?: number): void;
+    moveCameraTo(position: GeoPoint, durationMillis?: number): void;
     fitBounds(bounds: GeoRectBounds, padding?: number): void;
     /**
      * 各プロバイダは戻り型を自分のホルダー型へ絞るオーバーライドを 1 つだけ置くこと。
@@ -1821,7 +1821,7 @@ declare abstract class MapViewState<ActualMapDesignType extends MapDesignTypeInt
 }
 
 interface FitBoundsCameraResult {
-    center: GeoPoint$1;
+    center: GeoPoint;
     /** Unified (Google-style, 256px tile) zoom level. */
     zoom: number;
 }
@@ -2477,7 +2477,7 @@ type MarkerFingerPrintState = {
     icon: MarkerIcon | null;
     clickable: boolean;
     draggable: boolean;
-    position: GeoPoint$1;
+    position: GeoPoint;
     /** null は「未指定」。MarkerState.zIndex と同じく android-sdk の `Int?` に対応する。 */
     zIndex: number | null;
     getAnimation(): MarkerAnimation | null;
@@ -2490,7 +2490,7 @@ declare function createMarkerFingerPrint(params: {
     icon: MarkerIcon | null;
     clickable: boolean;
     draggable: boolean;
-    position: GeoPoint$1;
+    position: GeoPoint;
     animation: MarkerAnimation | null;
     zIndex?: number | null;
 }): MarkerFingerPrint;
@@ -2503,7 +2503,7 @@ type Serializable = string | number | boolean | null | {
  * `state.extra` やイベントハンドラ引数の `extra` がその型で読める。省略時は `Serializable`。
  */
 interface MarkerState<TExtra extends Serializable = Serializable> {
-    position: GeoPoint$1;
+    position: GeoPoint;
     readonly id: string;
     extra: TExtra | null;
     icon: MarkerIcon | null;
@@ -2536,7 +2536,7 @@ interface MarkerState<TExtra extends Serializable = Serializable> {
     onAdded: OnMarkerEventHandler<TExtra> | null;
     animate(animation: MarkerAnimation | null): void;
     getAnimation(): MarkerAnimation | null;
-    setPosition(position: GeoPoint$1): void;
+    setPosition(position: GeoPoint): void;
     setIcon(icon: MarkerIcon | null): void;
     setClickable(clickable: boolean): void;
     setDraggable(draggable: boolean): void;
@@ -2551,7 +2551,7 @@ interface MarkerState<TExtra extends Serializable = Serializable> {
 }
 interface MarkerStateCopyParams<TExtra extends Serializable = Serializable> {
     id?: string | null;
-    position?: GeoPoint$1;
+    position?: GeoPoint;
     extra?: TExtra | null;
     icon?: MarkerIcon | null;
     animation?: MarkerAnimation | null;
@@ -2567,7 +2567,7 @@ interface MarkerStateCopyParams<TExtra extends Serializable = Serializable> {
     onAdded?: OnMarkerEventHandler<TExtra> | null;
 }
 interface CreateMarkerStateParams<TExtra extends Serializable = Serializable> {
-    position: GeoPoint$1;
+    position: GeoPoint;
     id?: string | null;
     extra?: TExtra | null;
     icon?: MarkerIcon | null;
@@ -2598,7 +2598,7 @@ interface PolylineFingerPrint {
 }
 interface PolylineEvent<TExtra extends Serializable = Serializable> {
     state: PolylineState<TExtra>;
-    clicked: GeoPoint$1;
+    clicked: GeoPoint;
 }
 type OnPolylineEventHandler<TExtra extends Serializable = Serializable> = {
     bivarianceHack(event: PolylineEvent<TExtra>): void;
@@ -2613,7 +2613,7 @@ type OnPolylineAddedHandler<TExtra extends Serializable = Serializable> = {
  */
 interface PolylineState<TExtra extends Serializable = Serializable> {
     readonly id: string;
-    points: GeoPoint$1[];
+    points: GeoPoint[];
     strokeColor: string;
     strokeWidth: number;
     geodesic: boolean;
@@ -2651,7 +2651,7 @@ interface PolylineState<TExtra extends Serializable = Serializable> {
     };
 }
 interface PolylineStateCopyParams<TExtra extends Serializable = Serializable> {
-    points?: GeoPoint$1[];
+    points?: GeoPoint[];
     id?: string | null;
     strokeColor?: string;
     strokeWidth?: number;
@@ -2663,7 +2663,7 @@ interface PolylineStateCopyParams<TExtra extends Serializable = Serializable> {
     onAdded?: OnPolylineAddedHandler<TExtra> | null;
 }
 type PolylineStateParams<TExtra extends Serializable = Serializable> = {
-    points: GeoPoint$1[];
+    points: GeoPoint[];
     id?: string | null;
     strokeColor?: string;
     strokeWidth?: number;
@@ -2702,7 +2702,7 @@ declare abstract class AbstractMarkerOverlayRenderer<MapViewHolderType extends M
         dropAnimateDuration?: number;
         bounceAnimateDuration?: number;
     });
-    abstract setMarkerPosition(markerEntity: MarkerEntity<ActualMarker>, position: GeoPoint$1): void;
+    abstract setMarkerPosition(markerEntity: MarkerEntity<ActualMarker>, position: GeoPoint): void;
     /** Toggle native marker visibility. Overridden by providers that support the animation overlay. */
     setMarkerVisible(_markerEntity: MarkerEntity<ActualMarker>, _visible: boolean): void;
     onAnimate(entity: MarkerEntity<ActualMarker>): Promise<void>;
@@ -2916,14 +2916,14 @@ declare function getNeighbors(hexCoord: HexCoord): HexCoord[];
 
 interface HexCell {
     coord: HexCoord;
-    centerLatLng: GeoPoint$1;
+    centerLatLng: GeoPoint;
     centerXY: Offset;
     id: string;
     idPrefix(levels: number): string;
 }
 declare function createHexCell({ coord, centerLatLng, centerXY, id, }: {
     coord: HexCoord;
-    centerLatLng: GeoPoint$1;
+    centerLatLng: GeoPoint;
     centerXY: Offset;
     id: string;
 }): HexCell;
@@ -2947,7 +2947,7 @@ declare const Earth: Readonly<{
 
 interface Projection {
     project(position: GeoPointInterface): Offset;
-    unproject(point: Offset): GeoPoint$1;
+    unproject(point: Offset): GeoPoint;
 }
 
 /**
@@ -2975,13 +2975,13 @@ declare class WebMercatorClass implements Projection {
      */
     project(position: GeoPointInterface): Offset;
     /** EPSG:3857 メートル -> 緯度経度。結果は wrap して返す。 */
-    unproject(point: Offset): GeoPoint$1;
+    unproject(point: Offset): GeoPoint;
 }
 declare const WebMercator: WebMercatorClass;
 
 declare class WGS84class implements Projection {
     project(position: GeoPointInterface): Offset;
-    unproject(point: Offset): GeoPoint$1;
+    unproject(point: Offset): GeoPoint;
 }
 declare const WGS84: WGS84class;
 
@@ -2995,11 +2995,11 @@ interface HexGeocell {
     projection: Projection;
     baseHexSideLength: number;
     latLngToHexCoord(params: {
-        position: GeoPoint$1;
+        position: GeoPoint;
         zoom: number;
     }): HexCoord;
     latLngToHexCell(params: {
-        position: GeoPoint$1;
+        position: GeoPoint;
         zoom: number;
     }): HexCell;
     hexToLatLngCenter(params: {
@@ -3007,7 +3007,7 @@ interface HexGeocell {
         latitude?: number;
         latHint?: number;
         zoom: number;
-    }): GeoPoint$1;
+    }): GeoPoint;
     hexToCellId(params: {
         coord: HexCoord;
         zoom: number;
@@ -3016,7 +3016,7 @@ interface HexGeocell {
         coord: HexCoord;
         latHint: number;
         zoom: number;
-    }): GeoPoint$1[];
+    }): GeoPoint[];
     enclosingCellOf(params: {
         points: MarkerState[];
         zoom: number;
@@ -3044,12 +3044,12 @@ declare class HexGeocellImpl implements HexGeocell {
     });
     /** 緯度経度 -> 六角グリッド座標 */
     latLngToHexCoord(params: {
-        position: GeoPoint$1;
+        position: GeoPoint;
         zoom: number;
     }): HexCoord;
     /** 緯度経度 -> HexCell（ID/中心座標など含む） */
     latLngToHexCell(params: {
-        position: GeoPoint$1;
+        position: GeoPoint;
         zoom: number;
     }): HexCell;
     /** 六角グリッド座標 -> 中心の緯度経度 */
@@ -3058,7 +3058,7 @@ declare class HexGeocellImpl implements HexGeocell {
         latitude?: number;
         latHint?: number;
         zoom: number;
-    }): GeoPoint$1;
+    }): GeoPoint;
     /** ズームを含むユニークなセルID */
     hexToCellId(params: {
         coord: HexCoord;
@@ -3069,7 +3069,7 @@ declare class HexGeocellImpl implements HexGeocell {
         coord: HexCoord;
         latHint: number;
         zoom: number;
-    }): GeoPoint$1[];
+    }): GeoPoint[];
     /** 複数点の重心を囲むセル */
     enclosingCellOf(params: {
         points: MarkerState[];
@@ -3134,12 +3134,12 @@ declare class MarkerManager<ActualMarker> {
     hasEntity(id: string): boolean;
     removeEntity(id: string): MarkerEntity<ActualMarker> | null;
     metersPerPixel({ position, zoom, pixels, tileSize, }: {
-        position: GeoPoint$1;
+        position: GeoPoint;
         zoom: number;
         pixels: number;
         tileSize?: number;
     }): number;
-    findNearest(position: GeoPoint$1): MarkerEntity<ActualMarker> | null;
+    findNearest(position: GeoPoint): MarkerEntity<ActualMarker> | null;
     private bruteForceNearest;
     registerEntity(entity: MarkerEntity<ActualMarker>): void;
     updateEntity(entity: MarkerEntity<ActualMarker>): void;
@@ -3614,7 +3614,7 @@ declare class StrategyMarkerController<ActualMarker> implements SlottedOverlayCo
     update(state: MarkerState): Promise<void>;
     clear(): Promise<void>;
     getEntity(id: string): MarkerEntity<ActualMarker> | null;
-    find(position: GeoPoint$1): MarkerEntity<ActualMarker> | null;
+    find(position: GeoPoint): MarkerEntity<ActualMarker> | null;
     /** `undefined` means the holder projects asynchronously (no sync value available). */
     private resolveSyncOffset;
     onCameraChanged(mapCameraPosition: MapCameraPosition): Promise<void>;
@@ -3763,7 +3763,7 @@ declare abstract class AbstractViewportStrategy<ActualMarker> extends AbstractMa
  * declutter separation asks for.
  */
 declare class GeoGridIndex<T extends {
-    position: GeoPoint$1;
+    position: GeoPoint;
 }> {
     private readonly items;
     /** Cells per level, built on demand. `level -> cellKey -> items`. */
@@ -3870,7 +3870,7 @@ interface PreparedLabel {
  * marker set, with an adaptive radius for touch vs. mouse input.
  */
 declare class MarkerTileRenderer<T extends {
-    position: GeoPoint$1;
+    position: GeoPoint;
     icon?: MarkerIcon | null;
 }> implements TileProvider {
     private readonly items;
@@ -3974,7 +3974,7 @@ declare class MarkerTileRenderer<T extends {
      * Use `MARKER_HIT_RADIUS_TOUCH_PX` for finger taps and `MARKER_HIT_RADIUS_MOUSE_PX`
      * for mouse/pen, or supply a custom radius. Returns `null` when nothing is close enough.
      */
-    findNearest(click: GeoPoint$1, hitRadiusPx: number, zoom: number): T | null;
+    findNearest(click: GeoPoint, hitRadiusPx: number, zoom: number): T | null;
 }
 
 declare const MarkerGrid_GRID_DEPTH: typeof GRID_DEPTH;
@@ -4024,7 +4024,7 @@ interface PolygonFingerPrint {
 }
 interface PolygonEvent<TExtra extends Serializable = Serializable> {
     state: PolygonState<TExtra>;
-    clicked: GeoPoint$1;
+    clicked: GeoPoint;
 }
 type OnPolygonEventHandler<TExtra extends Serializable = Serializable> = {
     bivarianceHack(event: PolygonEvent<TExtra>): void;
@@ -4039,8 +4039,8 @@ type OnPolygonAddedHandler<TExtra extends Serializable = Serializable> = {
  */
 interface PolygonState<TExtra extends Serializable = Serializable> {
     readonly id: string;
-    points: GeoPoint$1[];
-    holes: GeoPoint$1[][];
+    points: GeoPoint[];
+    holes: GeoPoint[][];
     strokeColor: string;
     strokeWidth: number;
     fillColor: string;
@@ -4079,8 +4079,8 @@ interface PolygonState<TExtra extends Serializable = Serializable> {
     };
 }
 interface PolygonStateCopyParams<TExtra extends Serializable = Serializable> {
-    points?: GeoPoint$1[];
-    holes?: GeoPoint$1[][];
+    points?: GeoPoint[];
+    holes?: GeoPoint[][];
     id?: string | null;
     strokeColor?: string;
     strokeWidth?: number;
@@ -4093,8 +4093,8 @@ interface PolygonStateCopyParams<TExtra extends Serializable = Serializable> {
     onAdded?: OnPolygonAddedHandler<TExtra> | null;
 }
 type PolygonStateParams<TExtra extends Serializable = Serializable> = {
-    points: GeoPoint$1[];
-    holes?: GeoPoint$1[][];
+    points: GeoPoint[];
+    holes?: GeoPoint[][];
     id?: string | null;
     strokeColor?: string;
     strokeWidth?: number;
@@ -4122,7 +4122,7 @@ interface CircleFingerPrint {
 }
 interface CircleEvent<TExtra extends Serializable = Serializable> {
     state: CircleState<TExtra>;
-    clicked: GeoPoint$1;
+    clicked: GeoPoint;
 }
 type OnCircleEventHandler<TExtra extends Serializable = Serializable> = {
     bivarianceHack(event: CircleEvent<TExtra>): void;
@@ -4137,7 +4137,7 @@ type OnCircleAddedHandler<TExtra extends Serializable = Serializable> = {
  */
 interface CircleState<TExtra extends Serializable = Serializable> {
     readonly id: string;
-    center: GeoPoint$1;
+    center: GeoPoint;
     radiusMeters: number;
     geodesic: boolean;
     clickable: boolean;
@@ -4171,7 +4171,7 @@ interface CircleState<TExtra extends Serializable = Serializable> {
     };
 }
 interface CircleStateCopyParams<TExtra extends Serializable = Serializable> {
-    center?: GeoPoint$1;
+    center?: GeoPoint;
     radiusMeters?: number;
     geodesic?: boolean;
     clickable?: boolean;
@@ -4185,7 +4185,7 @@ interface CircleStateCopyParams<TExtra extends Serializable = Serializable> {
     id?: string | null;
 }
 type CircleStateParams<TExtra extends Serializable = Serializable> = {
-    center: GeoPoint$1;
+    center: GeoPoint;
     radiusMeters: number;
     geodesic?: boolean;
     clickable?: boolean;
@@ -4211,7 +4211,7 @@ interface GroundImageFingerPrint {
 }
 interface GroundImageEvent<TExtra extends Serializable = Serializable> {
     state: GroundImageState<TExtra>;
-    clicked: GeoPoint$1 | null;
+    clicked: GeoPoint | null;
 }
 type OnGroundImageEventHandler<TExtra extends Serializable = Serializable> = {
     bivarianceHack(event: GroundImageEvent<TExtra>): void;
@@ -4413,7 +4413,7 @@ declare abstract class BaseMapViewController {
      *
      * @returns マーカーがタップを消費したら true。
      */
-    protected dispatchMarkerTap(_position: GeoPoint$1): boolean;
+    protected dispatchMarkerTap(_position: GeoPoint): boolean;
     /**
      * オーバーレイ（マーカー以外）のタップを、正準順に 1 つだけ配送する。
      *
@@ -4422,7 +4422,7 @@ declare abstract class BaseMapViewController {
      *
      * @returns 何かに当たって配送したら true。
      */
-    dispatchOverlayTap(position: GeoPoint$1): boolean;
+    dispatchOverlayTap(position: GeoPoint): boolean;
     /**
      * タップの入口。marker → オーバーレイ → 地図クリックの順に 1 つだけ配送する。
      *
@@ -4433,9 +4433,9 @@ declare abstract class BaseMapViewController {
      *
      * @returns 常に true（タップは必ずどこかで処理される）。
      */
-    dispatchTap(position: GeoPoint$1): boolean;
+    dispatchTap(position: GeoPoint): boolean;
     /** 地図クリックをアプリへ通知する。 */
-    emitMapClick(point: GeoPoint$1): void;
+    emitMapClick(point: GeoPoint): void;
     private readonly mapClickObservers;
     /**
      * 地図のクリック（どのオーバーレイも取らなかったもの）を、アプリのリスナーの後に
@@ -4450,7 +4450,7 @@ declare abstract class BaseMapViewController {
     addMapClickObserver(observer: OnMapEventHandler): () => void;
     private deliverMapClick;
     /** 地図の長押しをアプリへ通知する。 */
-    emitMapLongClick(point: GeoPoint$1): void;
+    emitMapLongClick(point: GeoPoint): void;
     /**
      * この種別の**主**コントローラ（最初に登録されたもの）。
      *
@@ -4506,8 +4506,8 @@ declare abstract class BaseMapViewController {
      * 補正したら true。ε による不感帯があるので、再適用 → moveend → 再補正 のループにはならない。
      */
     protected applyCameraRestrictionOnIdle(camera: MapCameraPosition): boolean;
-    protected notifyMapClick(point: GeoPoint$1): void;
-    protected notifyMapLongClick(point: GeoPoint$1): void;
+    protected notifyMapClick(point: GeoPoint): void;
+    protected notifyMapLongClick(point: GeoPoint): void;
     /**
      * マップ初期化を記録し、リスナーが揃った時点で1回だけ配送する。
      *
@@ -4646,7 +4646,7 @@ declare function resolveMapAttributions(designRules: readonly AttributionRule[],
 
 interface InfoBubbleEntry {
     readonly id: string;
-    readonly positionProvider: () => GeoPoint$1;
+    readonly positionProvider: () => GeoPoint;
     readonly icon: MarkerIcon | null;
     readonly tailOffset: Offset;
     readonly content: unknown;
@@ -4793,7 +4793,7 @@ interface CircleManagerInterface<ActualCircle> {
      * outer half of a circle's outline (`strokeWidth` CSS px at that zoom) is
      * part of it.
      */
-    find(position: GeoPoint$1, cameraPosition?: MapCameraPosition | null): CircleEntity<ActualCircle> | null;
+    find(position: GeoPoint, cameraPosition?: MapCameraPosition | null): CircleEntity<ActualCircle> | null;
     updateEntity(entity: CircleEntity<ActualCircle>): void;
 }
 declare class CircleManager<ActualCircle> implements CircleManagerInterface<ActualCircle> {
@@ -4824,7 +4824,7 @@ declare class CircleManager<ActualCircle> implements CircleManagerInterface<Actu
      * nearest. A circle further in latitude than its reach is skipped before
      * the distance is computed.
      */
-    find(position: GeoPoint$1, cameraPosition?: MapCameraPosition | null): CircleEntity<ActualCircle> | null;
+    find(position: GeoPoint, cameraPosition?: MapCameraPosition | null): CircleEntity<ActualCircle> | null;
 }
 
 declare abstract class CircleController<ActualCircle> implements SlottedOverlayController, OverlayController<CircleState, CircleEntity<ActualCircle>, CircleEvent> {
@@ -4855,7 +4855,7 @@ declare abstract class CircleController<ActualCircle> implements SlottedOverlayC
     add(data: CircleState[]): Promise<void>;
     update(state: CircleState): Promise<void>;
     clear(): Promise<void>;
-    find(position: GeoPoint$1): CircleEntity<ActualCircle> | null;
+    find(position: GeoPoint): CircleEntity<ActualCircle> | null;
     onCameraChanged(mapCameraPosition: MapCameraPosition): Promise<void>;
     destroy(): void;
     readonly kind: OverlayKind;
@@ -5005,7 +5005,7 @@ declare abstract class AbstractPolygonOverlayRenderer<MapViewHolderType extends 
  *   strictly simple ring whose holes still cut out under either fill rule (the
  *   gap is invisible on screen).
  */
-declare function bridgeHolesIntoSingleRing(outer: GeoPoint$1[], holes: GeoPoint$1[][], separation?: number): GeoPoint$1[];
+declare function bridgeHolesIntoSingleRing(outer: GeoPoint[], holes: GeoPoint[][], separation?: number): GeoPoint[];
 /**
  * Wrap-aware bridging.
  *
@@ -5017,7 +5017,7 @@ declare function bridgeHolesIntoSingleRing(outer: GeoPoint$1[], holes: GeoPoint$
  * 180°, this mirrors the longitudes, bridges eastwards instead, and returns
  * whichever result keeps the longitude steps smaller.
  */
-declare function bridgeHolesIntoSingleRingWrapAware(outer: GeoPoint$1[], holes: GeoPoint$1[][], separation?: number): GeoPoint$1[];
+declare function bridgeHolesIntoSingleRingWrapAware(outer: GeoPoint[], holes: GeoPoint[][], separation?: number): GeoPoint[];
 
 interface PolygonCapable {
     compositionPolygons(data: PolygonState[]): Promise<void>;
@@ -5034,7 +5034,7 @@ interface PolygonManagerInterface<ActualPolygon> {
     hasEntity(id: string): boolean;
     allEntities(): PolygonEntity<ActualPolygon>[];
     clear(): void;
-    find(position: GeoPoint$1): PolygonEntity<ActualPolygon> | null;
+    find(position: GeoPoint): PolygonEntity<ActualPolygon> | null;
     updateEntity(entity: PolygonEntity<ActualPolygon>): void;
 }
 declare class PolygonManager<ActualPolygon> implements PolygonManagerInterface<ActualPolygon> {
@@ -5046,7 +5046,7 @@ declare class PolygonManager<ActualPolygon> implements PolygonManagerInterface<A
     hasEntity(id: string): boolean;
     allEntities(): PolygonEntity<ActualPolygon>[];
     clear(): void;
-    find(position: GeoPoint$1): PolygonEntity<ActualPolygon> | null;
+    find(position: GeoPoint): PolygonEntity<ActualPolygon> | null;
     private pointInPolygonWindingNumber;
     private isLeft;
     private pointOnSegment;
@@ -5143,7 +5143,7 @@ declare abstract class PolygonController<ActualPolygon> implements SlottedOverla
     add(data: PolygonState[]): Promise<void>;
     update(state: PolygonState): Promise<void>;
     clear(): Promise<void>;
-    find(position: GeoPoint$1): PolygonEntity<ActualPolygon> | null;
+    find(position: GeoPoint): PolygonEntity<ActualPolygon> | null;
     onCameraChanged(_mapCameraPosition: MapCameraPosition): Promise<void>;
     destroy(): void;
     readonly kind: OverlayKind;
@@ -5185,7 +5185,7 @@ declare class PolygonOverlay implements MapOverlayInterface<PolygonState> {
  *   results may differ from spherical expectations.
  * - Any failure falls back to returning the rings unchanged.
  */
-declare function unionHoleRings(holes: GeoPoint$1[][]): GeoPoint$1[][];
+declare function unionHoleRings(holes: GeoPoint[][]): GeoPoint[][];
 /** Unions overlapping hole rings and returns a copied PolygonState when changed. */
 declare function unionHoles(state: PolygonState): PolygonState;
 /** Alias: in-place mutation variant. */
@@ -5274,7 +5274,7 @@ declare class PolygonTileSet {
 interface RectangleEvent<TExtra extends Serializable = Serializable> {
     state: RectangleState<TExtra>;
     /** Where it was tapped, already wrapped into [-180, 180] by the polygon event. */
-    clicked: GeoPoint$1;
+    clicked: GeoPoint;
 }
 type OnRectangleEventHandler<TExtra extends Serializable = Serializable> = {
     bivarianceHack(event: RectangleEvent<TExtra>): void;
@@ -5387,7 +5387,7 @@ interface PolylineCapable {
 
 interface PolylineHitResult<ActualPolyline> {
     readonly entity: PolylineEntity<ActualPolyline>;
-    readonly closestPoint: GeoPoint$1;
+    readonly closestPoint: GeoPoint;
 }
 interface PolylineManagerInterface<ActualPolyline> {
     registerEntity(entity: PolylineEntity<ActualPolyline>): void;
@@ -5397,7 +5397,7 @@ interface PolylineManagerInterface<ActualPolyline> {
     allEntities(): PolylineEntity<ActualPolyline>[];
     clear(): void;
     updateEntity(entity: PolylineEntity<ActualPolyline>): void;
-    find(position: GeoPoint$1, cameraPosition?: MapCameraPosition | null): PolylineHitResult<ActualPolyline> | null;
+    find(position: GeoPoint, cameraPosition?: MapCameraPosition | null): PolylineHitResult<ActualPolyline> | null;
 }
 declare class PolylineManager<ActualPolyline> implements PolylineManagerInterface<ActualPolyline> {
     private readonly entities;
@@ -5420,7 +5420,7 @@ declare class PolylineManager<ActualPolyline> implements PolylineManagerInterfac
      * drew them. A line whose bounding box, grown by that distance, does not
      * hold the tap is skipped without looking at its segments.
      */
-    find(position: GeoPoint$1, cameraPosition?: MapCameraPosition | null): PolylineHitResult<ActualPolyline> | null;
+    find(position: GeoPoint, cameraPosition?: MapCameraPosition | null): PolylineHitResult<ActualPolyline> | null;
     /**
      * Whether `position` is within `thresholdMeters` of the line's bounding box.
      * Generous on purpose (it only skips work): a false "maybe" costs a segment
@@ -5503,8 +5503,8 @@ declare abstract class PolylineController<ActualPolyline> implements SlottedOver
     add(data: PolylineState[]): Promise<void>;
     update(state: PolylineState): Promise<void>;
     clear(): Promise<void>;
-    find(position: GeoPoint$1): PolylineEntity<ActualPolyline> | null;
-    findWithClosestPoint(position: GeoPoint$1): PolylineHitResult<ActualPolyline> | null;
+    find(position: GeoPoint): PolylineEntity<ActualPolyline> | null;
+    findWithClosestPoint(position: GeoPoint): PolylineHitResult<ActualPolyline> | null;
     onCameraChanged(mapCameraPosition: MapCameraPosition): Promise<void>;
     destroy(): void;
     readonly kind: OverlayKind;
@@ -5643,7 +5643,7 @@ interface GroundImageManagerInterface<ActualGroundImage> {
     allEntities(): GroundImageEntity<ActualGroundImage>[];
     clear(): void;
     updateEntity(entity: GroundImageEntity<ActualGroundImage>): void;
-    find(position: GeoPoint$1): GroundImageEntity<ActualGroundImage> | null;
+    find(position: GeoPoint): GroundImageEntity<ActualGroundImage> | null;
 }
 declare class GroundImageManager<ActualGroundImage> implements GroundImageManagerInterface<ActualGroundImage> {
     private readonly entities;
@@ -5654,7 +5654,7 @@ declare class GroundImageManager<ActualGroundImage> implements GroundImageManage
     hasEntity(id: string): boolean;
     allEntities(): GroundImageEntity<ActualGroundImage>[];
     clear(): void;
-    find(position: GeoPoint$1): GroundImageEntity<ActualGroundImage> | null;
+    find(position: GeoPoint): GroundImageEntity<ActualGroundImage> | null;
 }
 
 declare abstract class GroundImageController<ActualGroundImage> implements SlottedOverlayController, OverlayController<GroundImageState, GroundImageEntity<ActualGroundImage>, GroundImageEvent> {
@@ -5675,7 +5675,7 @@ declare abstract class GroundImageController<ActualGroundImage> implements Slott
     add(data: GroundImageState[]): Promise<void>;
     update(state: GroundImageState): Promise<void>;
     clear(): Promise<void>;
-    find(position: GeoPoint$1): GroundImageEntity<ActualGroundImage> | null;
+    find(position: GeoPoint): GroundImageEntity<ActualGroundImage> | null;
     onCameraChanged(_mapCameraPosition: MapCameraPosition): Promise<void>;
     destroy(): void;
     readonly kind: OverlayKind;
@@ -5833,7 +5833,7 @@ interface RasterLayerManagerInterface<ActualLayer> {
     allEntities(): RasterLayerEntity<ActualLayer>[];
     clear(): void;
     updateEntity(entity: RasterLayerEntity<ActualLayer>): void;
-    find(position: GeoPoint$1): RasterLayerEntity<ActualLayer> | null;
+    find(position: GeoPoint): RasterLayerEntity<ActualLayer> | null;
 }
 declare class RasterLayerManager<ActualLayer> implements RasterLayerManagerInterface<ActualLayer> {
     private readonly entities;
@@ -5844,7 +5844,7 @@ declare class RasterLayerManager<ActualLayer> implements RasterLayerManagerInter
     hasEntity(id: string): boolean;
     allEntities(): RasterLayerEntity<ActualLayer>[];
     clear(): void;
-    find(_position: GeoPoint$1): RasterLayerEntity<ActualLayer> | null;
+    find(_position: GeoPoint): RasterLayerEntity<ActualLayer> | null;
 }
 
 interface RasterLayerAddParams {
@@ -5933,7 +5933,7 @@ declare abstract class RasterLayerController<ActualLayer extends object> impleme
      * down any previous handle), so it waits in {@link offMap}.
      */
     private settle;
-    find(_position: GeoPoint$1): RasterLayerEntity<ActualLayer> | null;
+    find(_position: GeoPoint): RasterLayerEntity<ActualLayer> | null;
     onCameraChanged(mapCameraPosition: MapCameraPosition): Promise<void>;
     destroy(): void;
     readonly kind: OverlayKind;
@@ -6937,7 +6937,7 @@ declare abstract class AbstractMarkerController<ActualMarker> implements Slotted
      * Nearest-entity lookup. Providers with icon-bounds hit testing
      * (screen-space tolerance) override this.
      */
-    find(position: GeoPoint$1): MarkerEntity<ActualMarker> | null;
+    find(position: GeoPoint): MarkerEntity<ActualMarker> | null;
     composition(data: MarkerState[]): Promise<void>;
     has(state: MarkerState): boolean;
     /** ドラッグできるマーカーがあるか（`MarkerEventHost.hasDraggableMarker`） */
@@ -7038,7 +7038,7 @@ interface InfoBubbleStyleValues {
 }
 
 interface MarkerOptions extends Partial<Omit<MarkerState, 'fingerPrint'>> {
-    position: GeoPoint$1;
+    position: GeoPoint;
     id?: string;
     title?: string;
     zIndex?: number;
@@ -7046,7 +7046,7 @@ interface MarkerOptions extends Partial<Omit<MarkerState, 'fingerPrint'>> {
 }
 interface CircleOptions {
     id?: string;
-    center: GeoPoint$1;
+    center: GeoPoint;
     radius: number;
     fillColor?: string;
     fillOpacity?: number;
@@ -7059,7 +7059,7 @@ interface CircleOptions {
 }
 interface PolylineOptions {
     id?: string;
-    path: GeoPoint$1[];
+    path: GeoPoint[];
     strokeColor?: string;
     strokeOpacity?: number;
     strokeWidth?: number;
@@ -7069,8 +7069,8 @@ interface PolylineOptions {
 }
 interface PolygonOptions {
     id?: string;
-    path: GeoPoint$1[];
-    holes?: GeoPoint$1[][];
+    path: GeoPoint[];
+    holes?: GeoPoint[][];
     fillColor?: string;
     fillOpacity?: number;
     strokeColor?: string;
@@ -7215,17 +7215,17 @@ declare function normalizeLngDegrees(lng: number): number;
  * リングは閉じていない（必要なら `closeRing` を使う）。半径 0 以下・分割数 3 未満は
  * 空配列を返す。android-sdk / ios-sdk の `circleToRing` と同一仕様。
  */
-declare function circleToRing(center: GeoPoint$1, radiusMeters: number, geodesic: boolean, segments?: number): GeoPoint$1[];
+declare function circleToRing(center: GeoPoint, radiusMeters: number, geodesic: boolean, segments?: number): GeoPoint[];
 /** リングが閉じていなければ先頭点を末尾へ追加して閉じる。 */
-declare function closeRing(ring: GeoPoint$1[]): GeoPoint$1[];
+declare function closeRing(ring: GeoPoint[]): GeoPoint[];
 
 /** ポリゴンの外周リングと穴リング。リングは閉じていない。 */
 interface PolygonRings {
-    outerRings: GeoPoint$1[][];
-    holeRings: GeoPoint$1[][];
+    outerRings: GeoPoint[][];
+    holeRings: GeoPoint[][];
 }
 /** geodesic に応じた補間で点列を密度化し、緯度経度を正規化して返す。 */
-declare function densifyAndNormalize(points: GeoPoint$1[], geodesic: boolean, maxSegmentLength?: number): GeoPoint$1[];
+declare function densifyAndNormalize(points: GeoPoint[], geodesic: boolean, maxSegmentLength?: number): GeoPoint[];
 /**
  * ポリゴンのリング（外周・穴）を、閉じる辺（末尾 → 先頭）も含めて密度化する。
  *
@@ -7239,12 +7239,12 @@ declare function densifyAndNormalize(points: GeoPoint$1[], geodesic: boolean, ma
  * 入力が開いたリングなら開いたまま（末尾に先頭の重複点を付けない）、閉じたリングなら閉じた
  * まま返す。正規化はしない。頂点 2 未満の入力はそのまま `createInterpolatePoints` に渡す。
  */
-declare function densifyPolygonRing(ring: GeoPoint$1[], geodesic: boolean, maxSegmentLength?: number): GeoPoint$1[];
+declare function densifyPolygonRing(ring: GeoPoint[], geodesic: boolean, maxSegmentLength?: number): GeoPoint[];
 /**
  * ポリライン用パイプライン（分割版）。密度化・正規化後に子午線で分割したセグメント列を返す。
  * 頂点 2 未満の入力、および分割で 2 点未満になったセグメントは除く（空配列になり得る）。
  */
-declare function buildPolylineSegments(points: GeoPoint$1[], geodesic: boolean): GeoPoint$1[][];
+declare function buildPolylineSegments(points: GeoPoint[], geodesic: boolean): GeoPoint[][];
 /**
  * ポリゴン用パイプライン（分割版）。外周を密度化→分割し、穴も同じ方式で密度化する。
  *
@@ -7252,18 +7252,18 @@ declare function buildPolylineSegments(points: GeoPoint$1[], geodesic: boolean):
  * 穴を含めない（従来から全 GeoJSON 系ドライバー共通の仕様）。頂点 3 未満の外周入力は
  * 空の結果を返し、3 点未満に縮退したリングは除外する。
  */
-declare function buildPolygonRings(points: GeoPoint$1[], holes: GeoPoint$1[][], geodesic: boolean): PolygonRings;
+declare function buildPolygonRings(points: GeoPoint[], holes: GeoPoint[][], geodesic: boolean): PolygonRings;
 /**
  * ポリライン用パイプライン（unwrap 版）。密度化後に経度を連続化した単一パスを返す。
  * 頂点 2 未満の入力は空配列を返す。
  */
-declare function buildUnwrappedPolylinePath(points: GeoPoint$1[], geodesic: boolean, maxSegmentLength?: number): GeoPoint$1[];
+declare function buildUnwrappedPolylinePath(points: GeoPoint[], geodesic: boolean, maxSegmentLength?: number): GeoPoint[];
 /**
  * ポリゴン用パイプライン（unwrap 版）。外周・穴とも密度化し、外周の先頭経度を基準に
  * 同一の連続座標系へ unwrap する（±180 跨ぎでも常に外周 1 リング + 全穴を返せる）。
  * 頂点 3 未満の外周入力は空の結果を返し、3 点未満に縮退した穴は除外する。
  */
-declare function buildUnwrappedPolygonRings(points: GeoPoint$1[], holes: GeoPoint$1[][], geodesic: boolean, maxSegmentLength?: number): PolygonRings;
+declare function buildUnwrappedPolygonRings(points: GeoPoint[], holes: GeoPoint[][], geodesic: boolean, maxSegmentLength?: number): PolygonRings;
 
 /**
  * WebView 系ドライバー（MapTiler／Longdo 等）向けの GeoJSON Feature 文字列ビルダー。
@@ -7273,14 +7273,14 @@ declare function buildUnwrappedPolygonRings(points: GeoPoint$1[], holes: GeoPoin
  */
 declare const OverlayGeoJson: {
     /** MultiLineString の Feature を生成する。セグメントが空なら null。 */
-    multiLineStringFeature(segments: GeoPoint$1[][]): string | null;
+    multiLineStringFeature(segments: GeoPoint[][]): string | null;
     /**
      * Polygon（外周 1 つ＋穴）または MultiPolygon（外周複数、穴なし）の Feature を生成する。
      * 各リングは自動的に閉じる。外周が空なら null。
      */
     polygonFeature(rings: PolygonRings): string | null;
     /** 穴のないリング列（円の分割結果等）を Polygon／MultiPolygon の Feature へ変換する。 */
-    ringsFeature(rings: GeoPoint$1[][]): string | null;
+    ringsFeature(rings: GeoPoint[][]): string | null;
 };
 
 /**
@@ -7295,36 +7295,36 @@ declare const OverlayGeoJson: {
  * 交差が無ければ入力リングをそのまま 1 断片として返す。
  * android-sdk / ios-sdk の `splitRingByMeridian` と同一仕様。
  */
-declare function splitRingByMeridian(ring: GeoPoint$1[], geodesic: boolean): GeoPoint$1[][];
+declare function splitRingByMeridian(ring: GeoPoint[], geodesic: boolean): GeoPoint[][];
 
 declare function toRadians(degrees: number): number;
 declare function toDegrees(radians: number): number;
 
-declare function computeDistanceBetween$1(from: GeoPoint$1, to: GeoPoint$1): number;
-declare function computeHeading$1(from: GeoPoint$1, to: GeoPoint$1): number;
+declare function computeDistanceBetween$1(from: GeoPoint, to: GeoPoint): number;
+declare function computeHeading$1(from: GeoPoint, to: GeoPoint): number;
 declare function computeOffset$1({ origin, distance, heading, }: {
-    origin: GeoPoint$1;
+    origin: GeoPoint;
     distance: number;
     heading: number;
-}): GeoPoint$1;
+}): GeoPoint;
 declare function computeOffsetOrigin$1({ to, distance, heading, }: {
-    to: GeoPoint$1;
+    to: GeoPoint;
     distance: number;
     heading: number;
-}): GeoPoint$1 | null;
-declare function computeLength$1(path: GeoPoint$1[]): number;
-declare function computeArea$1(path: GeoPoint$1[]): number;
+}): GeoPoint | null;
+declare function computeLength$1(path: GeoPoint[]): number;
+declare function computeArea$1(path: GeoPoint[]): number;
 /**
  * Signed area of a closed path in square meters.
  * Positive for a clockwise ring, negative for a counter-clockwise ring
  * (as seen on a north-up map, e.g. SW -> NW -> NE -> SE is clockwise and positive).
  */
-declare function computeSignedArea$1(path: GeoPoint$1[]): number;
+declare function computeSignedArea$1(path: GeoPoint[]): number;
 declare function interpolate$1({ from, to, fraction, }: {
-    from: GeoPoint$1;
-    to: GeoPoint$1;
+    from: GeoPoint;
+    to: GeoPoint;
     fraction: number;
-}): GeoPoint$1;
+}): GeoPoint;
 
 declare namespace Spherical {
   export {
@@ -7339,41 +7339,41 @@ declare namespace Spherical {
   };
 }
 
-declare function densifyAlongGeodesic(points: GeoPoint$1[], maxSegmentLength?: number): GeoPoint$1[];
+declare function densifyAlongGeodesic(points: GeoPoint[], maxSegmentLength?: number): GeoPoint[];
 
-type GeodesicPointDistancePair = [GeoPoint$1, number];
+type GeodesicPointDistancePair = [GeoPoint, number];
 declare function geodesicPointOnLineOrNull({ from, to, position, thresholdMeters, }: {
-    from: GeoPoint$1;
-    to: GeoPoint$1;
-    position: GeoPoint$1;
+    from: GeoPoint;
+    to: GeoPoint;
+    position: GeoPoint;
     thresholdMeters: number;
 }): GeodesicPointDistancePair | null;
 
-declare function computeDistanceBetween(from: GeoPoint$1, to: GeoPoint$1): number;
-declare function computeHeading(from: GeoPoint$1, to: GeoPoint$1): number;
+declare function computeDistanceBetween(from: GeoPoint, to: GeoPoint): number;
+declare function computeHeading(from: GeoPoint, to: GeoPoint): number;
 declare function computeOffset({ origin, distance, heading, }: {
-    origin: GeoPoint$1;
+    origin: GeoPoint;
     distance: number;
     heading: number;
-}): GeoPoint$1;
+}): GeoPoint;
 declare function computeOffsetOrigin({ to, distance, heading, }: {
-    to: GeoPoint$1;
+    to: GeoPoint;
     distance: number;
     heading: number;
-}): GeoPoint$1 | null;
-declare function computeLength(path: GeoPoint$1[]): number;
+}): GeoPoint | null;
+declare function computeLength(path: GeoPoint[]): number;
 /**
  * Ellipsoidal (authalic-sphere) signed area of a closed path in square meters.
  * The sign follows `Spherical.computeSignedArea`: positive for a clockwise ring,
  * negative for a counter-clockwise ring (as seen on a north-up map).
  */
-declare function computeSignedArea(path: GeoPoint$1[]): number;
-declare function computeArea(path: GeoPoint$1[]): number;
+declare function computeSignedArea(path: GeoPoint[]): number;
+declare function computeArea(path: GeoPoint[]): number;
 declare function interpolate({ from, to, fraction, }: {
-    from: GeoPoint$1;
-    to: GeoPoint$1;
+    from: GeoPoint;
+    to: GeoPoint;
     fraction: number;
-}): GeoPoint$1;
+}): GeoPoint;
 
 declare const WGS84Geodesic_computeArea: typeof computeArea;
 declare const WGS84Geodesic_computeDistanceBetween: typeof computeDistanceBetween;
@@ -7399,10 +7399,10 @@ declare namespace WGS84Geodesic {
 }
 
 declare function planarInterpolate({ from, to, fraction, }: {
-    from: GeoPoint$1;
-    to: GeoPoint$1;
+    from: GeoPoint;
+    to: GeoPoint;
     fraction: number;
-}): GeoPoint$1;
+}): GeoPoint;
 
 /**
  * 非測地線（直線補間）の点列を密度化する。
@@ -7412,13 +7412,13 @@ declare function planarInterpolate({ from, to, fraction, }: {
  * 遅くなるため、maxSegmentLength を超えるセグメントのみ分割する。
  * android-sdk / ios-sdk と同一仕様。
  */
-declare function densifyAlongStraightLine(points: GeoPoint$1[], maxSegmentLength?: number): GeoPoint$1[];
+declare function densifyAlongStraightLine(points: GeoPoint[], maxSegmentLength?: number): GeoPoint[];
 
-type PointDistancePair = [GeoPoint$1, number];
+type PointDistancePair = [GeoPoint, number];
 declare function linearPointOnLineOrNull({ from, to, position, thresholdMeters, }: {
-    from: GeoPoint$1;
-    to: GeoPoint$1;
-    position: GeoPoint$1;
+    from: GeoPoint;
+    to: GeoPoint;
+    position: GeoPoint;
     thresholdMeters: number;
 }): PointDistancePair | null;
 
@@ -7442,27 +7442,27 @@ declare function closestPointOnSegment({ startPoint, endPoint, testPoint, }: {
     testPoint: Offset;
 }): Offset;
 
-declare function createOppositeMeridianPoint(point: GeoPoint$1): GeoPoint$1;
+declare function createOppositeMeridianPoint(point: GeoPoint): GeoPoint;
 
 declare function expandBounds(bounds: GeoRectBounds, margin: number): GeoRectBounds;
 
-declare function interpolateAtMeridianGeodesic(from: GeoPoint$1, to: GeoPoint$1): GeoPoint$1;
+declare function interpolateAtMeridianGeodesic(from: GeoPoint, to: GeoPoint): GeoPoint;
 
-declare function interpolateAtMeridianLinear(from: GeoPoint$1, to: GeoPoint$1): GeoPoint$1;
+declare function interpolateAtMeridianLinear(from: GeoPoint, to: GeoPoint): GeoPoint;
 
 declare function createSegmentBounds({ point1, point2, geodesic, }: {
-    point1: GeoPoint$1;
-    point2: GeoPoint$1;
+    point1: GeoPoint;
+    point2: GeoPoint;
     geodesic?: boolean;
 }): GeoRectBounds;
 declare function segmentIntersectsRegion({ start, end, region, geodesic, }: {
-    start: GeoPoint$1;
-    end: GeoPoint$1;
+    start: GeoPoint;
+    end: GeoPoint;
     region: GeoRectBounds;
     geodesic?: boolean;
 }): boolean;
 
-declare function splitByMeridian(points: GeoPoint$1[], geodesic: boolean): GeoPoint$1[][];
+declare function splitByMeridian(points: GeoPoint[], geodesic: boolean): GeoPoint[][];
 
-export { AbstractCircleOverlayRenderer, AbstractGroundImageOverlayRenderer, AbstractMarkerController, AbstractMarkerIcon, AbstractMarkerOverlayRenderer, AbstractMarkerRenderingStrategy, AbstractPolygonOverlayRenderer, AbstractPolylineOverlayRenderer, AbstractViewportStrategy, AbstractZoomAltitudeConverter, AddProgressTracker, BLANK_MAP_STYLE, BLANK_MAP_STYLE_URL, BaseMapViewController, BytesSource, CANONICAL_ORDER, CIRCLE_TILE_LAYER_ID, CircleController, CircleManager, CircleOverlay, CircleTileSet, CircleTiler, CircleTilingOptions, CollectorMarkerOverlayRenderer, ColorDefaultIcon, DEFAULT_CIRCLE_SEGMENTS, DEFAULT_RASTER_LAYER_USER_AGENT, DRAW_START_DELAY_MS, DefaultMarkerEventController, DefaultMarkerIcon, Direction6, Direction6Delta, Directory, DriverConformanceViolation, Earth, EmptyMapServiceRegistry, FlatJson, GEOPACKAGE_TILE_EXTENT, GROUND_IMAGE_DEFAULT_TILE_SIZE, GeoGridIndex, GeoPackage, GeoPackageFeatureTable, GeoPackageRTree, GeoPackageTilePyramid, GeoPackageVectorTiles, GeoPoint$1 as GeoPoint, GroundImageController, GroundImageManager, GroundImageOverlay, GroundScaleZoomAltitudeConverter, HexGeocellImpl, HttpRangeSource, IconImageCache, ImageDefaultIcon, ImageIcon, InitState, LocalTileServer, MAP_CAPABILITIES, MARKER_HIT_RADIUS_MOUSE_PX, MARKER_HIT_RADIUS_TOUCH_PX, MARKER_HIT_SEARCH_RADIUS_PX, MARKER_RENDER_BATCH_SIZE, MAX_TILE_PIXEL_RATIO, MapCameraPosition, MapCapabilityStatus, MapCoordinateSystem, MapDiagnostics, MapDriverConformance, MapOverlayRegistry, MapPaddings, MapProjection, MapProvider, MapProviderType, MapServiceRegistrations, MapUISettings, MapUISettingsDiagnostics, MapViewBase, MapViewBinder, MapViewHolderBase, MapViewScope, MapViewState, MapViewStyleHost, MarkerAnimation, MarkerAnimationStore, MarkerDrawOrderView, MarkerGrid, MarkerIconSize, MarkerManager, MarkerOverlay, MarkerRenderingSupportKey, MarkerTileRenderer, MarkerTilingOptions, MutableMapServiceRegistry, Mutex, NoCameraRestriction, OVERLAY_KINDS, OVERLAY_STACK_ORDER, OverlayCollector, OverlayGeoJson, OverlayHitResolver, OwnedOverlays, PMTILES_HEADER_LENGTH, PMTilesArchive, PMTilesChangedError, PMTilesCompression, PMTilesTileType, PMTilesV2, POLYGON_TILE_LAYER_ID, POLYLINE_TILE_LAYER_ID, Planar, PolygonController, PolygonManager, PolygonOverlay, PolygonTileSet, PolygonTiler, PolygonTilingOptions, PolylineController, PolylineManager, PolylineOverlay, PolylineTileSet, PolylineTiler, PolylineTilingOptions, ProjectedUnit, RasterHeaderRuleSet, RasterLayerController, RasterLayerManager, RasterLayerOverlay, RasterLayerSource, RasterTilePreferenceKey, SETTLE_MS, ScreenProjectionRequirement, Settings, Spherical, SqliteDatabase, StrategyMarkerController, StyleMutationStore, TRANSPARENT_TILE_PNG, TileActivity, TileRenderFailedError, TileScheme, TileServerRegistry, V2Directory, VectorStyleAsDesign, VectorStyleMutationSupportKey, VectorStyleSupportKey, WEB_MERCATOR_MAX_EXTENT_METERS, WEB_MERCATOR_MAX_LATITUDE, WGS84, WGS84Geodesic, WebMercator, WebMercatorZoomAltitudeConverter, applyGlMapUISettings, applyStyleMutations, bearingFromNativeHeading, bearingFromNativeRotation, bounceInterpolation, boundsRing, bridgeHolesIntoSingleRing, bridgeHolesIntoSingleRingWrapAware, buildPolygonRings, buildPolylineSegments, buildUnwrappedPolygonRings, buildUnwrappedPolylinePath, buildVisibleRegion, calculateMetersPerPixel, cameraFromPaddedCenter, cameraWithPaddedCenter, capabilityOfGesture, circleMutations, circleTileExtent, circleTileRasterLayerState, circleToRing, closeRing, closestPointOnSegment, combineHash, compareOverlayStackKeys, computeArea$1 as computeArea, computeDistanceBetween$1 as computeDistanceBetween, computeFitBoundsCameraPosition, computeHeading$1 as computeHeading, computeLength$1 as computeLength, computeOffset$1 as computeOffset, computeOffsetOrigin$1 as computeOffsetOrigin, computeSignedArea$1 as computeSignedArea, computeDistanceBetween as computeWGS84DistanceBetween, createCircleEntity, createCircleState, createCollectorMarkerRenderingSupport, createDefaultIcon, createFingerPrint, createGeoPoint, createGeoRectBounds, createGroundImageEntity, createGroundImageState, createHexCell, createHexCoord, createIdentifiedHexCell, createMapCameraPosition, createMapServiceKey, createMarkerEntity, createMarkerFingerPrint, createMarkerState, createOffset, createOppositeMeridianPoint, createOverlayHit, createPolygonEntity, createPolygonState, createPolylineEntity, createPolylineState, createRandomId, createRasterLayerEntity, createRasterLayerState, createRectangleState, createSegmentBounds, createSubject, createTileWorkerHandler, decodeGeoPackageGeometry, decodePolyline, decompress, densifyAndNormalize, densifyPolygonRing, describeStyleMutations, encodePolyline, ensureInfoBubbleStyles, expandBounds, fingerPrintEquals, fromGeoPoint, fromLatLng, fromLatLong, fromLngLat, fromLongLat, generateIdFromHashes, geoPackageClickBox, geoPackageGeometryHit, getNeighbors, hashBool, hashDefaultMarkerIcon, hashGeoPoint, hashNullable, hashNum, hashObj, hashStr, hexCellToIdPrefix, hexCoordToString, infoBubbleOffset, infoBubblePropsRule, ingestMarkers, interpolate$1 as interpolate, interpolateAtMeridianGeodesic, interpolateAtMeridianLinear, interpolate as interpolateWGS84, isEmptyCameraRestriction, isFullySupported, isKnownUnsupported, isNativeDescribableStyle, isNativeMapExtensionCapable, isRasterTileType, isSlottedOverlayController, isUsable, isWebMercator, longHashCode, mapCapabilityFromId, mapViewStateInternal, markerDrawOrder, markerHitShape, markerIconExtentPx, markerIconHashCode, markerSearchBounds, normalizeLngDegrees, notifyOverlaysAdded, overlayStackBand, overlayStackBeforeId, overlayStackZ, paddedCameraCenter, paddedCameraTarget, parsePMTilesHeader, parseStyleMutations, parseTilePixelRatio, pickMarkerHit, pickMarkerIndex, pmtilesByteSourceOf, pmtilesTileTypeName, polygonMutations, polygonOf, polygonTileRasterLayerState, polylineMutations, polylineTileRasterLayerState, preferMarkerHit, resolveAttributionRules, resolveCameraRestriction, resolveHoles, resolveMapAttributions, resolveMapUISettings, resolveRasterAttributions, reverseStyleMutation, samePoints, segmentIntersectsRegion, splitByMeridian, splitRingByMeridian, styleMutationLayerId, styleMutationProperty, styleMutationTarget, subscribeOverlaysAdded, syncCircleState, syncMarkerState, syncPolygonState, syncPolylineState, tilePixelRatio, tilePixelRatioSuffix, toDegrees, toInt, toNativeHeading, toNativeRotation, toRadians, unionHoleRings, unionHoles, unionHolesInPlace, vectorStyleKey, viewportSizeOf, withRasterHeaderTransform, wrapClickedPoint };
+export { AbstractCircleOverlayRenderer, AbstractGroundImageOverlayRenderer, AbstractMarkerController, AbstractMarkerIcon, AbstractMarkerOverlayRenderer, AbstractMarkerRenderingStrategy, AbstractPolygonOverlayRenderer, AbstractPolylineOverlayRenderer, AbstractViewportStrategy, AbstractZoomAltitudeConverter, AddProgressTracker, BLANK_MAP_STYLE, BLANK_MAP_STYLE_URL, BaseMapViewController, BytesSource, CANONICAL_ORDER, CIRCLE_TILE_LAYER_ID, CircleController, CircleManager, CircleOverlay, CircleTileSet, CircleTiler, CircleTilingOptions, CollectorMarkerOverlayRenderer, ColorDefaultIcon, DEFAULT_CIRCLE_SEGMENTS, DEFAULT_RASTER_LAYER_USER_AGENT, DRAW_START_DELAY_MS, DefaultMarkerEventController, DefaultMarkerIcon, Direction6, Direction6Delta, Directory, DriverConformanceViolation, Earth, EmptyMapServiceRegistry, FlatJson, GEOPACKAGE_TILE_EXTENT, GROUND_IMAGE_DEFAULT_TILE_SIZE, GeoGridIndex, GeoPackage, GeoPackageFeatureTable, GeoPackageRTree, GeoPackageTilePyramid, GeoPackageVectorTiles, GeoPoint, GroundImageController, GroundImageManager, GroundImageOverlay, GroundScaleZoomAltitudeConverter, HexGeocellImpl, HttpRangeSource, IconImageCache, ImageDefaultIcon, ImageIcon, InitState, LocalTileServer, MAP_CAPABILITIES, MARKER_HIT_RADIUS_MOUSE_PX, MARKER_HIT_RADIUS_TOUCH_PX, MARKER_HIT_SEARCH_RADIUS_PX, MARKER_RENDER_BATCH_SIZE, MAX_TILE_PIXEL_RATIO, MapCameraPosition, MapCapabilityStatus, MapCoordinateSystem, MapDiagnostics, MapDriverConformance, MapOverlayRegistry, MapPaddings, MapProjection, MapProvider, MapProviderType, MapServiceRegistrations, MapUISettings, MapUISettingsDiagnostics, MapViewBase, MapViewBinder, MapViewHolderBase, MapViewScope, MapViewState, MapViewStyleHost, MarkerAnimation, MarkerAnimationStore, MarkerDrawOrderView, MarkerGrid, MarkerIconSize, MarkerManager, MarkerOverlay, MarkerRenderingSupportKey, MarkerTileRenderer, MarkerTilingOptions, MutableMapServiceRegistry, Mutex, NoCameraRestriction, OVERLAY_KINDS, OVERLAY_STACK_ORDER, OverlayCollector, OverlayGeoJson, OverlayHitResolver, OwnedOverlays, PMTILES_HEADER_LENGTH, PMTilesArchive, PMTilesChangedError, PMTilesCompression, PMTilesTileType, PMTilesV2, POLYGON_TILE_LAYER_ID, POLYLINE_TILE_LAYER_ID, Planar, PolygonController, PolygonManager, PolygonOverlay, PolygonTileSet, PolygonTiler, PolygonTilingOptions, PolylineController, PolylineManager, PolylineOverlay, PolylineTileSet, PolylineTiler, PolylineTilingOptions, ProjectedUnit, RasterHeaderRuleSet, RasterLayerController, RasterLayerManager, RasterLayerOverlay, RasterLayerSource, RasterTilePreferenceKey, SETTLE_MS, ScreenProjectionRequirement, Settings, Spherical, SqliteDatabase, StrategyMarkerController, StyleMutationStore, TRANSPARENT_TILE_PNG, TileActivity, TileRenderFailedError, TileScheme, TileServerRegistry, V2Directory, VectorStyleAsDesign, VectorStyleMutationSupportKey, VectorStyleSupportKey, WEB_MERCATOR_MAX_EXTENT_METERS, WEB_MERCATOR_MAX_LATITUDE, WGS84, WGS84Geodesic, WebMercator, WebMercatorZoomAltitudeConverter, applyGlMapUISettings, applyStyleMutations, bearingFromNativeHeading, bearingFromNativeRotation, bounceInterpolation, boundsRing, bridgeHolesIntoSingleRing, bridgeHolesIntoSingleRingWrapAware, buildPolygonRings, buildPolylineSegments, buildUnwrappedPolygonRings, buildUnwrappedPolylinePath, buildVisibleRegion, calculateMetersPerPixel, cameraFromPaddedCenter, cameraWithPaddedCenter, capabilityOfGesture, circleMutations, circleTileExtent, circleTileRasterLayerState, circleToRing, closeRing, closestPointOnSegment, combineHash, compareOverlayStackKeys, computeArea$1 as computeArea, computeDistanceBetween$1 as computeDistanceBetween, computeFitBoundsCameraPosition, computeHeading$1 as computeHeading, computeLength$1 as computeLength, computeOffset$1 as computeOffset, computeOffsetOrigin$1 as computeOffsetOrigin, computeSignedArea$1 as computeSignedArea, computeDistanceBetween as computeWGS84DistanceBetween, createCircleEntity, createCircleState, createCollectorMarkerRenderingSupport, createDefaultIcon, createFingerPrint, createGeoPoint, createGeoRectBounds, createGroundImageEntity, createGroundImageState, createHexCell, createHexCoord, createIdentifiedHexCell, createMapCameraPosition, createMapServiceKey, createMarkerEntity, createMarkerFingerPrint, createMarkerState, createOffset, createOppositeMeridianPoint, createOverlayHit, createPolygonEntity, createPolygonState, createPolylineEntity, createPolylineState, createRandomId, createRasterLayerEntity, createRasterLayerState, createRectangleState, createSegmentBounds, createSubject, createTileWorkerHandler, decodeGeoPackageGeometry, decodePolyline, decompress, densifyAndNormalize, densifyPolygonRing, describeStyleMutations, encodePolyline, ensureInfoBubbleStyles, expandBounds, fingerPrintEquals, fromGeoPoint, fromLatLng, fromLatLong, fromLngLat, fromLongLat, generateIdFromHashes, geoPackageClickBox, geoPackageGeometryHit, getNeighbors, hashBool, hashDefaultMarkerIcon, hashGeoPoint, hashNullable, hashNum, hashObj, hashStr, hexCellToIdPrefix, hexCoordToString, infoBubbleOffset, infoBubblePropsRule, ingestMarkers, interpolate$1 as interpolate, interpolateAtMeridianGeodesic, interpolateAtMeridianLinear, interpolate as interpolateWGS84, isEmptyCameraRestriction, isFullySupported, isKnownUnsupported, isNativeDescribableStyle, isNativeMapExtensionCapable, isRasterTileType, isSlottedOverlayController, isUsable, isWebMercator, longHashCode, mapCapabilityFromId, mapViewStateInternal, markerDrawOrder, markerHitShape, markerIconExtentPx, markerIconHashCode, markerSearchBounds, normalizeLngDegrees, notifyOverlaysAdded, overlayStackBand, overlayStackBeforeId, overlayStackZ, paddedCameraCenter, paddedCameraTarget, parsePMTilesHeader, parseStyleMutations, parseTilePixelRatio, pickMarkerHit, pickMarkerIndex, pmtilesByteSourceOf, pmtilesTileTypeName, polygonMutations, polygonOf, polygonTileRasterLayerState, polylineMutations, polylineTileRasterLayerState, preferMarkerHit, resolveAttributionRules, resolveCameraRestriction, resolveHoles, resolveMapAttributions, resolveMapUISettings, resolveRasterAttributions, reverseStyleMutation, samePoints, segmentIntersectsRegion, splitByMeridian, splitRingByMeridian, styleMutationLayerId, styleMutationProperty, styleMutationTarget, subscribeOverlaysAdded, syncCircleState, syncMarkerState, syncPolygonState, syncPolylineState, tilePixelRatio, tilePixelRatioSuffix, toDegrees, toInt, toNativeHeading, toNativeRotation, toRadians, unionHoleRings, unionHoles, unionHolesInPlace, vectorStyleKey, viewportSizeOf, withRasterHeaderTransform, wrapClickedPoint };
 export type { AddParams, AddProgressCallbacks, AddProgressTimers, AnyMarkerRenderingSupport, AttributionRule, BitmapIcon, CameraOptions, CameraPaddingsParams, CameraPaddingsViewport, CameraRestriction, ChangeParams, ChangeParamsInterface, CircleAddParams, CircleCapable, CircleChangeParams, CircleEntity, CircleEvent, CircleFingerPrint, CircleManagerInterface, CircleOptions, CircleOverlayRenderer, CircleState, CircleStateCopyParams, CreateMarkerStateParams, DecodedGeoPackageGeometry, DefaultMarkerIconOptions, FitBoundsCameraResult, GeoPackageContent, GeoPackageEnvelope, GeoPackageFeature, GeoPackageGeometry, GeoPackageGeometryColumn, GeoPackageLonLatBounds, GeoPackagePosition, GeoPackagePropertyValue, GeoPackageSkippedTable, GeoPackageSpatialRefSys, GeoPackageTileFormat, GeoPackageTileMatrix, GeoPackageVectorTilesOptions, GeoPointInterface, GeoRectBounds, GlGestureHandler, GlGestureHandlers, GlMarkerDragMap, GlTouchZoomRotateHandler, GroundImageAddParams, GroundImageCapable, GroundImageChangeParams, GroundImageEntity, GroundImageEvent, GroundImageFingerPrint, GroundImageManagerInterface, GroundImageOverlayRenderer, GroundImageState, GroundImageStateCopyParams, GroundOverlayOptions, HexCell, HexCoord, HexGeocell, HexGeocell as HexGeocellInterface, IdentifiedHexCell, ImageDefaultIconOptions, ImageIconOptions, ImageSource, InfoBubbleEntry, InfoBubblePropsRule, InfoBubbleStyleValues, LocalTileServerOptions, MapCameraPositionCopyParams, MapCameraPositionInterface, MapCapability, MapConfig, MapDesignTypeInterface, MapDiagnosticLevel, MapDiagnosticsSink, MapGesture, MapOverlayInterface, MapPaddingsInterface, MapServiceKey, MapServiceRegistration, MapServiceRegistry, MapStyleHost, MapStyleInstallation, MapViewBaseProps, MapViewBinderHooks, MapViewControllerInterface, MapViewHolder, MapViewStateInterface, MapViewStateInternal, MapViewStateOptions, MapViewStyle, MarkerAnimationOverlayEntry, MarkerAnimationOverlayHost, MarkerCapable, MarkerEntity, MarkerEventController, MarkerEventHost, MarkerFingerPrint, MarkerHit, MarkerHitRect, MarkerIcon, MarkerIngestionResult, MarkerLabelHorizontalPosition, MarkerLabelPosition, MarkerLabelVerticalPosition, MarkerManagerStats, MarkerOptions, MarkerOverlayRenderer, MarkerRenderingStrategy, MarkerRenderingSupport, MarkerState, MarkerStateCopyParams, NativeDescribableStyle, NativeMapExtensionCapable, NativeMapExtensionDescriptor, NativeMapExtensionEvent, NativeMapExtensionEventHandler, NativeStyleDescriptor, Offset, OnCameraMoveHandler, OnCircleAddedHandler, OnCircleEventHandler, OnGroundImageAddedHandler, OnGroundImageEventHandler, OnMapEventHandler, OnMapInitializedHandler, OnMapLoadedHandler, OnMarkerEventHandler, OnPolygonAddedHandler, OnPolygonEventHandler, OnPolylineAddedHandler, OnPolylineEventHandler, OnRasterLayerAddedHandler, OnRasterLayerEventHandler, OnRectangleAddedHandler, OnRectangleEventHandler, OverlayController, OverlayControllerLike, OverlayHit, OverlayKind, OverlayRendererInterface, OverlayStackKey, PMTilesByteSource, PMTilesHeader, PolygonAddParams, PolygonCapable, PolygonChangeParams, PolygonEntity, PolygonEvent, PolygonFingerPrint, PolygonManagerInterface, PolygonOptions, PolygonOverlayRenderer, PolygonRings, PolygonState, PolygonStateCopyParams, PolylineAddParams, PolylineCapable, PolylineChangeParams, PolylineEntity, PolylineEvent, PolylineFingerPrint, PolylineHitResult, PolylineManagerInterface, PolylineOptions, PolylineOverlayRenderer, PolylineState, PolylineStateCopyParams, PreparedLabel, PreparedMarker, Projection, RasterAttributionRule, RasterHeaderRule, RasterHeaderSupport, RasterLayerAddParams, RasterLayerCapable, RasterLayerChangeParams, RasterLayerEntity, RasterLayerEvent, RasterLayerFingerPrint, RasterLayerManagerInterface, RasterLayerMounting, RasterLayerOverlayRenderer, RasterLayerState, RasterLayerStateCopyParams, RasterRequestParameters, RasterTilePreference, RasterTransformRequest, RectangleEvent, RectangleState, RectangleStateCopyParams, RectangleStateParams, SWCircle, SWPolygon, SWPolyline, ScreenOffsetResult, Serializable, SlottedOverlayController, SqliteColumn, SqliteFileHeader, SqliteIndexColumn, SqliteIndexInfo, SqliteOpenOptions, SqliteRow, SqliteTableInfo, SqliteTextEncoding, SqliteValue, StyleMutation, StylePatchableMap, TileOutcome, TileProvider, TileRenderRequest, TileRenderResponse, TileRequest, TileRouteOptions, VectorStyleMutationSupport, VectorStyleSupport, ViewportSize, VisibleRegion };

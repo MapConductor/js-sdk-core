@@ -78,7 +78,7 @@ export interface MapViewControllerInterface {
    *
    * @returns 聞くのをやめる関数。
    */
-  addMapClickObserver?(observer: (point: GeoPoint) => void): () => void;
+  addMapClickObserver?(observer: OnMapEventHandler): () => void;
 
   /**
    * Replaces when this map draws its polylines as tiles (the provider's
