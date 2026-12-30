@@ -72,6 +72,15 @@ export interface MapViewControllerInterface {
   unregisterOverlayController?(controller: OverlayControllerLike): void;
 
   /**
+   * 地図のクリック（どのオーバーレイも取らなかったもの）を、アプリのリスナーの後に
+   * 知らせる。拡張が地図のクリックを読むためのもので、横取りはしない。
+   * `BaseMapViewController` が実装を提供する。
+   *
+   * @returns 聞くのをやめる関数。
+   */
+  addMapClickObserver?(observer: (point: GeoPoint) => void): () => void;
+
+  /**
    * Replaces when this map draws its polylines as tiles (the provider's
    * `polylineTilingOptions` set it when the map was created). It takes effect
    * the next time the polylines are handed to the map, which decides again for
