@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 
-import { BytesSource, GeoPackage, GeoPackageVectorTiles, decodeGeoPackageGeometry } from '../dist/index.mjs';
+import { BytesSource, GeoPackage, GeoPackageVectorTiles, decodeGeoPackageGeometry, geoPackageClickBox, geoPackageGeometryHit } from '../dist/index.mjs';
 
 /**
  * GeoPackage feature tables: geometry blobs, the R-tree, reading by area,
@@ -555,6 +555,51 @@ test('a dense table is left out of zooms where a tile would need too many of its
         const tileOf = (zoom) => [zoom, Math.floor(((139.005 + 180) / 360) * 2 ** zoom), Math.floor(((1 - Math.log(Math.tan((35.005 * Math.PI) / 180) + 1 / Math.cos((35.005 * Math.PI) / 180)) / Math.PI) / 2) * 2 ** zoom)];
         assert.equal((await tiles.getTile(...tileOf(min - 1))).length, 0);
         assert.ok((await tiles.getTile(...tileOf(min))).length > 0);
+    } finally {
+        fixture.close();
+    }
+});
+
+test('a click: what it hits on screen, and the features at a point', async () => {
+    // Zoom 16 near Tokyo: 1 px is about 0.0000215 degrees of longitude.
+    const z = 16;
+    const px = 360 / (256 * 2 ** z);
+    const square = (x, y, d) => [[x - d, y - d], [x + d, y - d], [x + d, y + d], [x - d, y + d], [x - d, y - d]];
+    const polygon = { type: 'Polygon', coordinates: [square(139.7, 35.68, 0.001), square(139.7, 35.68, 0.0003)] };
+    const line = { type: 'LineString', coordinates: [[139.71, 35.68], [139.712, 35.68]] };
+    const point = { type: 'Point', coordinates: [139.72, 35.68] };
+    // Inside the polygon, not in its hole; near the outline counts, from outside too.
+    assert.equal(geoPackageGeometryHit(polygon, 139.7006, 35.68, z, 8), true);
+    assert.equal(geoPackageGeometryHit(polygon, 139.7, 35.68, z, 8), false);
+    assert.equal(geoPackageGeometryHit(polygon, 139.701 + 5 * px, 35.68, z, 8), true);
+    assert.equal(geoPackageGeometryHit(polygon, 139.701 + 12 * px, 35.68, z, 8), false);
+    // Lines and points: within the tolerance, in screen pixels.
+    assert.equal(geoPackageGeometryHit(line, 139.711, 35.68 + 6 * px * 0.81, z, 8), true);
+    assert.equal(geoPackageGeometryHit(line, 139.711, 35.68 + 12 * px, z, 8), false);
+    assert.equal(geoPackageGeometryHit(point, 139.72 + 7 * px, 35.68, z, 8), true);
+    assert.equal(geoPackageGeometryHit(point, 139.72 + 9 * px, 35.68, z, 8), false);
+    // The same distance in degrees is further on screen at a higher zoom.
+    assert.equal(geoPackageGeometryHit(point, 139.72 + 7 * px, 35.68, z + 1, 8), false);
+    assert.equal(geoPackageGeometryHit({ type: 'GeometryCollection', geometries: [line, point] }, 139.72, 35.68, z, 8), true);
+    const box = geoPackageClickBox(139.72, 35.68, z, 8);
+    assert.ok(Math.abs(box.east - box.west - 16 * px) < 1e-12 && box.north > 35.68 && box.south < 35.68);
+
+    const rows = [polygon, line, point, { type: 'Point', coordinates: [139.72 + 3 * px, 35.68] }]
+        .map((geometry, i) => ({ geometry, blob: gpb(geometry), name: `f${i + 1}` }));
+    const fixture = build((db) => {
+        featureTable(db, 'indexed', rows);
+        featureTable(db, 'plain', rows, { index: false });
+    });
+    try {
+        const gp = await fixture.open();
+        for (const name of ['indexed', 'plain']) {
+            const table = await gp.featureTable(name);
+            assert.deepEqual((await table.featuresAt(139.7006, 35.68, z, 8)).map((f) => f.properties.name), ['f1']);
+            assert.deepEqual((await table.featuresAt(139.7, 35.68, z, 8)).map((f) => f.id), []);
+            // Two points close together: both, in row order (the last is drawn on top).
+            assert.deepEqual((await table.featuresAt(139.72 + px, 35.68, z, 8)).map((f) => f.id), [3, 4]);
+            assert.deepEqual((await table.featuresAt(139.711, 35.68, z, 8)).map((f) => f.id), [2]);
+        }
     } finally {
         fixture.close();
     }

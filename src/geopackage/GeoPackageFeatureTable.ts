@@ -1,3 +1,4 @@
+import { geoPackageClickBox, geoPackageGeometryHit } from './GeoPackageHitTest';
 import type { SqliteDatabase } from '../sqlite/SqliteDatabase';
 import type { SqliteColumn } from '../sqlite/SqliteSchema';
 import type { SqliteValue } from '../sqlite/SqliteRecord';
@@ -237,6 +238,23 @@ export class GeoPackageFeatureTable {
             }
         }
         return found;
+    }
+
+    /**
+     * The features a click at a point hits, at the camera's `zoom`: inside a
+     * polygon, or within `tolerancePx` of a line, a point or an outline (see
+     * {@link geoPackageGeometryHit}). Reads only the index nodes and rows near
+     * the point. In the table's row order: the last is drawn on top.
+     */
+    async featuresAt(
+        longitude: number,
+        latitude: number,
+        zoom: number,
+        tolerancePx: number,
+        signal?: AbortSignal,
+    ): Promise<GeoPackageFeature[]> {
+        const near = await this.features(geoPackageClickBox(longitude, latitude, zoom, tolerancePx), signal);
+        return near.filter((feature) => feature.geometry && geoPackageGeometryHit(feature.geometry, longitude, latitude, zoom, tolerancePx));
     }
 
     /**
