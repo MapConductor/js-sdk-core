@@ -104,3 +104,25 @@ function angularDistance(a: number, b: number): number {
     const d = Math.abs(normalizeDegrees(a) - normalizeDegrees(b));
     return Math.min(d, 360 - d);
 }
+
+/**
+ * `items` back to front, stacked as markers are ({@link markerDrawOrder}):
+ * a larger zIndex in front, then the one lower on screen, then the one further
+ * left. Items with the same order keep their order in `items`.
+ *
+ * InfoBubbles are stacked with this, each as the marker it belongs to (a bubble
+ * at a position as a marker with no zIndex there), so the bubble of the marker
+ * in front is in front too. All bubbles stay above all markers.
+ */
+export function sortByMarkerDrawOrder<T>(
+    items: readonly T[],
+    zIndexOf: (item: T) => number | null | undefined,
+    positionOf: (item: T) => GeoPointInterface,
+    headingDegrees = 0,
+    originLongitude = 0,
+): T[] {
+    return items
+        .map((item, index) => ({ item, index, order: markerDrawOrder(zIndexOf(item), positionOf(item), headingDegrees, originLongitude) }))
+        .sort((a, b) => a.order - b.order || a.index - b.index)
+        .map((e) => e.item);
+}
