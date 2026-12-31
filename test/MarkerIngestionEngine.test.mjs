@@ -112,3 +112,30 @@ test('a marker whose look changed still goes through the renderer', async () => 
     assert.equal(view.calls.change, 1);
     assert.equal(markerManager.getEntity('pin').state, moved);
 });
+
+/**
+ * URL の画像のアイコン（`new ImageIcon(url)`）は、読み終えるとハッシュが変わる。
+ * 描いたのは読み込み中の（空の）ビットマップなので、エンティティの指紋もそのときのものでないと、
+ * onAdd を待つ間に画像が届いた場合に次の update が「変わっていない」と見て描き直さない。
+ * マーカークラスタのアイコンを画像にしたとき、最初の表示で空のまま残った。
+ */
+test('an image that loads while onAdd runs still makes the next ingest redraw', async () => {
+    let loaded = false;
+    const icon = {
+        hashCode: () => (loaded ? 2 : 1),
+        toBitmapIcon: () => ({ width: 1, height: 1, data: new Uint8Array(4) }),
+    };
+    const markerManager = manager();
+    const view = renderer();
+    const onAdd = view.onAdd;
+    view.onAdd = async (data) => {
+        loaded = true; // the image arrives while the provider adds the marker
+        return onAdd(data);
+    };
+    const state = createMarkerState({ id: 'm', position: POSITION, icon });
+    await ingest(markerManager, view, [state]);
+    assert.equal(view.calls.add, 1);
+
+    await ingest(markerManager, view, [state]);
+    assert.equal(view.calls.change, 1, 'drawn again with the loaded image');
+});
