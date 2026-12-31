@@ -306,6 +306,9 @@ export abstract class AbstractMarkerController<ActualMarker>
                     isRendered: true,
                     visible: prevEntity.visible,
                 });
+                // What was drawn (taken with the bitmap, before the await): an image
+                // that loaded meanwhile still makes the next update draw again.
+                finalEntity.fingerPrint = currentFinger;
                 this.markerManager.updateEntity(finalEntity);
                 if (wasTiled) {
                     this.tiledMarkerIds.delete(state.id);

@@ -2,6 +2,7 @@ import { createMarkerEntity, type MarkerEntity } from "./MarkerEntity";
 import { fingerPrintEquals } from "./MarkerState";
 import type { MarkerManager } from "./MarkerManager";
 import type { MarkerState } from "./MarkerState";
+import type { MarkerFingerPrint } from "./MarkerFingerPrint";
 import type {
     AddParams,
     BitmapIcon,
@@ -78,6 +79,8 @@ export async function ingestMarkers<ActualMarker>(params: {
 
     const previousIds = new Set(markerManager.allEntities().map((entity) => entity.state.id));
     const added: AddParams[] = [];
+    /** The fingerprint of each of `added` when its bitmap was made. */
+    const addedFingerPrints: MarkerFingerPrint[] = [];
     const updated: ChangeParams<ActualMarker>[] = [];
     const removedActualMarkers: MarkerEntity<ActualMarker>[] = [];
     const entitiesToAnimate: MarkerEntity<ActualMarker>[] = [];
@@ -187,6 +190,7 @@ export async function ingestMarkers<ActualMarker>(params: {
             tiledDataChanged = true;
         } else {
             added.push({ state, bitmapIcon: state.icon?.toBitmapIcon() ?? defaultMarkerIcon });
+            addedFingerPrints.push(state.fingerPrint());
         }
     }
 
@@ -219,6 +223,9 @@ export async function ingestMarkers<ActualMarker>(params: {
                 visible: true,
                 isRendered: true,
             });
+            // What was drawn: taken with the bitmap, before onAdd. An image icon that
+            // finishes loading meanwhile must still look changed to the next update.
+            entity.fingerPrint = addedFingerPrints[i + index];
             markerManager.registerEntity(entity);
             addedStates.push(entity.state);
             onMarkerAdded?.(entity);
@@ -238,6 +245,8 @@ export async function ingestMarkers<ActualMarker>(params: {
                 visible: change.current.visible,
                 isRendered: true,
             });
+            // Taken with the bitmap, before onChange (see the adds above).
+            entity.fingerPrint = change.current.fingerPrint;
             markerManager.registerEntity(entity);
             if (
                 change.prev.fingerPrint.animation !== change.current.fingerPrint.animation &&
